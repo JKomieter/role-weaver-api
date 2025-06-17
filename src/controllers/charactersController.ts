@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import {isPremiumUser } from '../services/userServices';
-import { getCharacterById, getCharactersBasedOnSubscription } from '../services/charactersServices';
+import { getCharacterById, getCharacterDetailsById, getCharactersBasedOnSubscription } from '../services/charactersServices';
 
 /**
  * This endpoint retrieves characters based on the user's subscription status.
@@ -46,5 +46,32 @@ export async function getCharacter(req: Request, res: Response, next: NextFuncti
         });
     } catch (error) {
         next(error);
+    }
+}
+
+/**
+ * This endpoint retrieves detailed information about a specific character.
+ * It fetches both basic information and detailed information about the character by its ID.
+ * @param req 
+ * @param res 
+ * @param next 
+ */
+export async function getCharacterDetails(req: Request, res: Response, next: NextFunction) {
+    try {
+        const characterId = req.params.characterId;
+        const characterBasicInfo = await getCharacterById(characterId);
+        const characterDetails = await getCharacterDetailsById(characterId);
+
+        const character = {
+            ...characterBasicInfo,
+            ...characterDetails
+        }
+
+        res.status(200).json({  
+            success: true,
+            character
+        });
+    } catch (error) {
+        next(error)        
     }
 }

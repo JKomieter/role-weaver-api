@@ -8,7 +8,20 @@ export interface Character {
     persona_prompt: string,
     is_premium: boolean,
     user_id: string | null,
-    profile_picture_url: string
+    profile_picture_url: string,
+    starters: string[] | null,
+}
+
+export interface CharacterDetails {
+    id: string,
+    character_id: string,
+    personality_traits: string[] | null,
+    background: string | null,
+    conversation_style: string | null,
+    sample_dialogue: string | null,
+    about: string | null,
+    specialties: string[] | null,
+    created_at: Date | string,
 }
 
 export interface Conversation {
@@ -32,4 +45,5 @@ export interface Message {
     type: "text" | "image" | "video",
     timestamp: Date | string,
     metadata: Record<string, any> | null
+    status: "pending" | "sent" | "error" | "typing" | "complete",
 }

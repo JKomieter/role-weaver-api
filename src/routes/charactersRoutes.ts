@@ -1,6 +1,6 @@
 import { Router } from "express";
 import auth from "../config/auth";
-import { getCharacter, getCharacters } from "../controllers/charactersController";
+import { getCharacter, getCharacterDetails, getCharacters } from "../controllers/charactersController";
 import { param } from "express-validator";
 
 const charactersRouter = Router();
@@ -16,5 +16,11 @@ charactersRouter.get(
     param('characterId').isString().withMessage('Character ID must be a string'),
     getCharacter
 ); 
+
+charactersRouter.get(
+    '/details/:characterId',
+    param('characterId').isString().withMessage('Character ID must be a string'),
+    getCharacterDetails
+);
 
 export default charactersRouter;

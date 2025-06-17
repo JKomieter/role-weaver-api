@@ -3,6 +3,7 @@ import { getUserConversations, getUserConversationMessages, buildFullCharacterCo
 import { Message } from "../types/queryTypes";
 import { getCharacterById } from "../services/charactersServices";
 import { getUserCurrentFreeTurns } from "../services/userServices";
+import logger from "../config/logger";
 
 /**
  * This endpoint retrieves conversations for a user.
@@ -40,23 +41,18 @@ export async function getConversations(req: Request, res: Response, next: NextFu
 export async function getConversationMessages(req: Request, res: Response, next: NextFunction) {
     try {
         const userId = res.locals.userId;
-        let conversationId = req.params.id;
+        const conversationId = req.params.conversationId;
         const characterId = req.query.characterId as string;
         const limit = parseInt(req.query.limit as string) || 10; // Default limit to 10
         const offset = parseInt(req.query.offset as string) || 0; // Default offset to 0
-
-        let messages: Message[] = [];
-        if (conversationId === "undefined" || !conversationId) {
-            messages = await getUserConversationMessages(
-                conversationId,
-                userId,
-                characterId,
-                limit,
-                offset
-            );
-        }
-
-        const character = await getCharacterById(characterId);
+        
+        const messages = await getUserConversationMessages(
+            conversationId,
+            userId,
+            characterId,
+            limit,
+            offset
+        );
 
         res.status(200).json({
             success: true,
@@ -71,7 +67,6 @@ export default async function initiateNewConversation(req: Request, res: Respons
     try {
         const { characterId, message } = req.body;
         const userId = res.locals.userId;
-
         // check user's current free turns
         const userCurrentFreeTurns = await getUserCurrentFreeTurns(userId);
         if (userCurrentFreeTurns <= 0) {
@@ -84,7 +79,6 @@ export default async function initiateNewConversation(req: Request, res: Respons
 
         // create a new conversation
         const conversationId = await createConversation(userId, characterId);
-
         // Get the responsible character and respond to the initial message
         const responseText = await respondToMessage(
             characterId,
@@ -100,7 +94,7 @@ export default async function initiateNewConversation(req: Request, res: Respons
             characterId,
         });
     } catch (error) {
-
+        next(error);
     }
 }
 
@@ -136,7 +130,7 @@ export async function resumeConversation(req: Request, res: Response, next: Next
             message,
             userId
         );
-
+        
         res.status(200).json({
             success: true,
             conversationId,

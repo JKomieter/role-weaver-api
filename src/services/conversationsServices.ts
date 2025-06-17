@@ -5,6 +5,7 @@ import supabase from "../db/client";
 import { QueryError } from "../middleware/errorHandler";
 import { Character, Conversation, Message } from "../types/queryTypes";
 import { getCharacterById } from "./charactersServices";
+import { reduceUserFreeTurns } from "./userServices";
 
 /**
  * This function retrieves conversations for a specific user.
@@ -316,6 +317,7 @@ export async function saveMessages(
     characterId: string,
     userId: string
 ) {
+    console.log(userId)
     try {
         const { error } = await supabase
             .from("conversation_messages")
@@ -337,7 +339,8 @@ export async function saveMessages(
             ]);
 
         if (error) {
-            throw new QueryError("Error saving messages", error);
+            console.log("Error saving messages:", error);
+            throw new Error(error.message);
         }
 
         // update the conversation's last updated at and last message snippet
@@ -350,9 +353,10 @@ export async function saveMessages(
             .eq("id", conversationId);
 
         if (updateError) {
-            throw new QueryError("Error updating conversation", updateError);
+            console.log("Error updating conversation:", updateError);
+            throw new Error(updateError.message);
         }
-
+        console.log("Messages saved successfully")
         return true;
     } catch (error) {
         throw error;
@@ -368,17 +372,21 @@ export async function saveMessages(
  */
 export async function generateAndSaveConversationTitle(conversationId: string) {
     try {
+        console.log(`Generating title for conversation ID: ${conversationId}...`);
         // check if conversation already has a title
         const { data: existingConversation, error: fetchError } = await supabase
             .from("conversations")
             .select('title')
             .eq("id", conversationId)
             .single();
+
         if (fetchError) {
-            throw new QueryError("Error fetching conversation title", fetchError);
+            console.error("Error fetching conversation for title generation:", fetchError);
+            throw new Error(fetchError.message)
         }
         if (existingConversation && existingConversation.title) {
             // If the conversation already has a title, skip title generation
+            console.log("Conversation already has a title, skipping title generation.", existingConversation.title);
             return;
         }
         // Fetch the last 6 messages from the conversation
@@ -388,12 +396,14 @@ export async function generateAndSaveConversationTitle(conversationId: string) {
             .filter('conversation_id', 'eq', conversationId)
             .order('created_at', { ascending: false }) // Get the most recent message first
             .limit(6);
-
+        console.log(`Fetched ${data?.length} messages for title generation.`);
         if (error) {
-            throw new QueryError("Error fetching conversation messages", error);
+            console.log("Error fetching messages for title generation:", error);
+            throw new Error(error.message);
         }
         // Ensure we have enough messages to generate a title
-        if (data.length < 6) {
+        if (data.length !== 6 ) {
+            console.log("Not enough messages to generate a title. Skipping title generation.");
             return
         }
 
@@ -417,13 +427,13 @@ export async function generateAndSaveConversationTitle(conversationId: string) {
 
             TITLE:
         `;
-
+        console.log("Generated prompt for AI model:", prompt);
         // Call the AI model to generate the title
         const title = await askModal(prompt);
-
+        console.log(`Generated title for conversation ${conversationId}:`, title);
         // Save the generated title to the conversation
         if (title) {
-            logger.info("Generated conversation title:", title.trim());
+            console.info("Generated conversation title:", title.trim());
             const { error: updateError } = await supabase
                 .from("conversations")
                 .update({
@@ -432,9 +442,9 @@ export async function generateAndSaveConversationTitle(conversationId: string) {
                 .eq("id", conversationId);
 
             if (updateError) {
-                logger.error("Error updating conversation title", updateError);
+                console.error("Error saving conversation title:", updateError);
+                throw new Error(updateError.message);
             }
-
         }
 
         return true;
@@ -466,22 +476,19 @@ export async function respondToMessage(
 
         // get context from Pinecone
         const context = await buildFullCharacterContext(characterId, conversationId, message);
-
         // get chat history
         const chatHistory = await getChatHistory(conversationId);
-
         // build prompt
         const prompt = buildPrompt(character, context, chatHistory, message);
-
         // call the AI model
         const responseText = await askModal(prompt);
-
         // save message to conversation
-        await saveMessages(message, responseText, conversationId, userId, characterId);
-
+        await saveMessages(message, responseText, conversationId, characterId, userId, );
         // check to generate conversation title
         await generateAndSaveConversationTitle(conversationId);
-
+        // decrement user's free turns
+        await reduceUserFreeTurns(userId);
+        
         return responseText;
     } catch (error) {
         throw error;

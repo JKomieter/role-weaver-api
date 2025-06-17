@@ -40,3 +40,24 @@ export async function getUserCurrentFreeTurns(userId: string): Promise<number> {
         throw error;
     }
 }
+
+/**
+ * This function reduces the user's free turns by one.
+ * @param userId 
+ */
+export async function reduceUserFreeTurns(
+    userId: string,
+) {
+    try {
+        console.log(`Reducing free turns for user: ${userId}`);
+        const {error} = await supabase
+            .rpc("decrement_free_turns", { p_user_id: userId });
+        if (error) {
+            console.error(`Error reducing free turns for user: ${userId}`, error);
+            throw new Error(error.message)
+        }
+        console.log(`Reduced free turns for user: ${userId}`);
+    } catch (error) {
+        throw error;
+    }
+}

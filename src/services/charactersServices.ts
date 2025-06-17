@@ -1,6 +1,6 @@
 import supabase from "../db/client";
 import { QueryError } from "../middleware/errorHandler";
-import { Character } from "../types/queryTypes";
+import { Character, CharacterDetails } from "../types/queryTypes";
 
 /**
  * This function retrieves characters based on the user's subscription status.
@@ -21,6 +21,11 @@ export async function getCharactersBasedOnSubscription(isPremium: boolean): Prom
     }
 }
 
+/**
+ * This function retrieves a character by its ID.
+ * @param characterId 
+ * @returns - A promise that resolves to a Character object if found, or throws an error if not found
+ */
 export async function getCharacterById(characterId: string): Promise<Character> {
     try {
         const { data, error } = await supabase
@@ -34,5 +39,27 @@ export async function getCharacterById(characterId: string): Promise<Character> 
         return data as Character;
     } catch (error) {
         throw error
+    }
+}
+
+/**
+ * This function retrieves character details by character ID.
+ * @param characterId 
+ * @returns - A promise that resolves to the character details if found, or throws an error if not found
+ */
+export async function getCharacterDetailsById(characterId: string)
+:Promise<CharacterDetails> {
+    try {
+        const {data, error} = await supabase
+            .from("character_details")
+            .select("*")
+            .eq("character_id", characterId)
+            .single();
+        if (error) {
+            throw new QueryError("Error fetching character details", error);
+        }
+        return data;
+    } catch (error) {
+        throw error;
     }
 }
