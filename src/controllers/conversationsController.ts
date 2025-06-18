@@ -1,9 +1,6 @@
 import { NextFunction, Request, Response } from "express";
-import { getUserConversations, getUserConversationMessages, buildFullCharacterContext, getChatHistory, buildPrompt, askModal, saveMessages, generateAndSaveConversationTitle, createConversation, respondToMessage } from "../services/conversationsServices";
-import { Message } from "../types/queryTypes";
-import { getCharacterById } from "../services/charactersServices";
+import { getUserConversations, getUserConversationMessages, createConversation, respondToMessage } from "../services/conversationsServices";
 import { getUserCurrentFreeTurns } from "../services/userServices";
-import logger from "../config/logger";
 
 /**
  * This endpoint retrieves conversations for a user.
@@ -16,9 +13,9 @@ export async function getConversations(req: Request, res: Response, next: NextFu
     try {
         const userId = res.locals.userId;
         const limit = parseInt(req.query.limit as string) || 10; // Default limit to 10
-        const offset = parseInt(req.query.offset as string) || 0; // Default offset to 0
+        const page = parseInt(req.query.page as string) || 0; // Default offset to 0
 
-        const conversations = await getUserConversations(userId, limit, offset);
+        const conversations = await getUserConversations(userId, limit, page);
 
         res.status(200).json({
             success: true,
@@ -44,14 +41,14 @@ export async function getConversationMessages(req: Request, res: Response, next:
         const conversationId = req.params.conversationId;
         const characterId = req.query.characterId as string;
         const limit = parseInt(req.query.limit as string) || 10; // Default limit to 10
-        const offset = parseInt(req.query.offset as string) || 0; // Default offset to 0
+        const page = parseInt(req.query.page as string) || 0; // Default page to 0
         
         const messages = await getUserConversationMessages(
             conversationId,
             userId,
             characterId,
             limit,
-            offset
+            page
         );
 
         res.status(200).json({
@@ -63,8 +60,9 @@ export async function getConversationMessages(req: Request, res: Response, next:
     }
 }
 
-export default async function initiateNewConversation(req: Request, res: Response, next: NextFunction) {
+export async function chat(req: Request, res: Response, next: NextFunction) {
     try {
+        const conversationId = req.params.conversationId;
         const { characterId, message } = req.body;
         const userId = res.locals.userId;
         // check user's current free turns
@@ -78,9 +76,9 @@ export default async function initiateNewConversation(req: Request, res: Respons
         }
 
         // create a new conversation
-        const conversationId = await createConversation(userId, characterId);
+        await createConversation(conversationId, userId, characterId);
         // Get the responsible character and respond to the initial message
-        const responseText = await respondToMessage(
+        const modelMessage = await respondToMessage(
             characterId,
             conversationId,
             message,
@@ -90,55 +88,10 @@ export default async function initiateNewConversation(req: Request, res: Respons
         res.status(200).json({
             success: true,
             conversationId,
-            responseText,
+            modelMessage,
             characterId,
         });
     } catch (error) {
         next(error);
-    }
-}
-
-/**
- *  This endpoint resumes a conversation by processing a new message.
- *  It checks the user's current free turns, retrieves the character and context, builds a prompt,
- *  calls the AI model, saves the message and response, and generates a conversation title.
- * @param req 
- * @param res 
- * @param next 
- * @returns - This endpoint resumes a conversation by processing a new message.
- */
-export async function resumeConversation(req: Request, res: Response, next: NextFunction) {
-    try {
-        const conversationId = req.params.conversationId;
-        const userId = res.locals.userId;
-        const { message, characterId } = req.body;
-
-        // check user's current free turns
-        const userCurrentFreeTurns = await getUserCurrentFreeTurns(userId);
-        if (userCurrentFreeTurns <= 0) {
-            res.status(403).json({
-                success: false,
-                message: "You have used all your free turns for today."
-            });
-            return;
-        }
-
-        // Get the responsible character and build the full context
-        const responseText = await respondToMessage(
-            characterId,
-            conversationId,
-            message,
-            userId
-        );
-        
-        res.status(200).json({
-            success: true,
-            conversationId,
-            responseText,
-            characterId,
-        });
-
-    } catch (error) {
-        next(error)
     }
 }

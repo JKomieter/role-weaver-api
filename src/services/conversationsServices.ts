@@ -11,11 +11,11 @@ import { reduceUserFreeTurns } from "./userServices";
  * This function retrieves conversations for a specific user.
  * @param userId - The ID of the user whose conversations are to be fetched
  * @param limit - The maximum number of conversations to fetch
- * @param offset - The starting point for fetching conversations (for pagination)
+ * @param page - The starting point for fetching conversations (for pagination)
  * @returns - An array of conversation objects for the user
  * @throws QueryError if there's a database error.
  */
-export async function getUserConversations(userId: string, limit: number, offset: number)
+export async function getUserConversations(userId: string, limit: number, page: number)
 : Promise<Array<Conversation & {
     characters: {
         name: string;
@@ -40,7 +40,7 @@ export async function getUserConversations(userId: string, limit: number, offset
             `)
             .eq("user_id", userId)
             .order("last_updated_at", { ascending: false }) // Order by last updated time, most recent first
-            .range(offset, offset + limit - 1);
+            .range(page * limit, limit * (page + 1) - 1); // Apply pagination
         if (error) {
             throw new QueryError("Error fetching user conversations", error);
         }
@@ -52,36 +52,27 @@ export async function getUserConversations(userId: string, limit: number, offset
 
 /**
  * Creates a new conversation record in the database.
+ * @param conversationId The ID of the conversation to create.
  * @param userId The ID of the user creating the conversation.
  * @param characterId The ID of the character involved in the conversation.
  * @returns The ID of the newly created conversation.
  * @throws QueryError if there's a database error.
  */
-export async function createConversation(userId: string, characterId: string): Promise<string> {
+export async function createConversation(conversationId: string, userId: string, characterId: string) {
     try {
-        const { data, error } = await supabase
-            .from("conversations")
-            .insert({
-                user_id: userId,
-                character_id: characterId,
-                // title and last_message_snippet will be null initially, updated later
-            })
-            .select('id') // Select the ID of the newly inserted row
-            .single(); // Expect a single row back
+        
+        const { data, error } = await supabase.rpc('insert_new_conversation_on_conflict_do_nothing', {
+            p_id: conversationId,
+            p_user_id: userId,
+            p_character_id: characterId
+        })
 
-        if (error || !data) {
+        if (error) {
             console.error("Error creating conversation:", error);
             throw new QueryError("Error creating conversation", error);
         }
-
-        return data.id; // Return the new conversation ID
     } catch (error) {
-        // Re-throw if it's already a QueryError, otherwise wrap it
-        if (error instanceof QueryError) {
-            throw error;
-        }
-        console.error("Unexpected error in createConversation:", error);
-        throw new QueryError("An unexpected error occurred while creating conversation", error instanceof Error ? error : new Error(String(error)));
+        throw error
     }
 }
 
@@ -94,49 +85,37 @@ export async function createConversation(userId: string, characterId: string): P
  * @throws QueryError if there's a database error.
  */
 export async function getUserConversationMessages(
-    conversationId: string | undefined,
+    conversationId: string,
     userId: string,
     characterId: string,
     limit: number = 10,
-    offset: number = 0
-): Promise< Message[] > {
+    page: number = 0
+): Promise<Message[]> {
     let currentConversationId = conversationId;
     let messages: Message[] = [];
 
     try {
-        // If no conversationId is provided,  retrun an empty array
-        if (!currentConversationId) {
-            console.log("No conversationId provided. Creating a new conversation...");
-            // We just return the new ID and an empty message array.
+        console.log(`Fetching messages for conversation ID: ${currentConversationId}...`);
+        const { data, error } = await supabase
+            .from("conversation_messages")
+            .select("*")
+            .eq("conversation_id", currentConversationId)
+            .order("timestamp", { ascending: false }) // from most recent to oldest
+            .range(page * limit, limit * (page + 1) - 1) // Apply pagination;
+        
+        if (error) {
+            console.error("Conversation has no messages yet", error)
             return messages;
         }
 
-        // If a conversationId IS provided, fetch messages for it
-        console.log(`Fetching messages for conversation ID: ${currentConversationId}...`);
-        const { data, error } = await supabase
-            .from("conversation_messages") // Corrected table name based on schema
-            .select("*")
-            .range(offset, offset + limit - 1) // Apply pagination
-            .eq("conversation_id", currentConversationId)
-            .order("timestamp", { ascending: true }); // Order by timestamp for chronological display
-
-        if (error) {
-            console.error(`Error fetching messages for conversation ${currentConversationId}:`, error);
-            throw new QueryError(`Error fetching messages for conversation ${currentConversationId}`, error);
-        }
-
         messages = data as Message[];
-        console.log(`Successfully fetched ${messages.length} messages for conversation ${currentConversationId}.`);
 
-        return messages;
-
+        console.log(`Fetched ${messages.length} messages (page ${page + 1})`);
+        return messages.reverse();
     } catch (error) {
-        // Log and re-throw, ensuring all errors are QueryError type for consistency
-        if (error instanceof QueryError) {
-            throw error;
-        }
-        console.error("Unexpected error in getOrCreateConversationAndMessages:", error);
-        throw new QueryError("An unexpected error occurred while managing conversation and messages", error instanceof Error ? error : new Error(String(error)));
+        if (error instanceof QueryError) throw error;
+        console.error("Unexpected error:", error);
+        throw new QueryError("Unexpected error fetching messages", error instanceof Error ? error : new Error(String(error)));
     }
 }
 
@@ -316,10 +295,11 @@ export async function saveMessages(
     conversationId: string,
     characterId: string,
     userId: string
-) {
+): Promise<Message> {
     console.log(userId)
     try {
-        const { error } = await supabase
+        // add the user's message to the conversation first
+        const { error: userMessageError } = await supabase
             .from("conversation_messages")
             .insert([
                 {
@@ -329,18 +309,30 @@ export async function saveMessages(
                     type: "text",
                     user_id: userId,
                 },
+            ]);
+
+        if (userMessageError) {
+            console.log("Error saving messages:", userMessageError);
+            throw new Error(userMessageError.message);
+        }
+
+        // add the AI model's response to the conversation
+        const { error: modelResponseError, data: modelMessage } = await supabase
+            .from("conversation_messages")
+            .insert([
                 {
                     conversation_id: conversationId,
                     role: "model",
                     content: modelResponse,
                     type: "text",
-                    character_id: characterId
-                }
-            ]);
-
-        if (error) {
-            console.log("Error saving messages:", error);
-            throw new Error(error.message);
+                    character_id: characterId,
+                    user_id: userId,
+                },
+            ]).select()
+            ;
+        if (modelResponseError) {
+            console.log("Error saving model response:", modelResponseError);
+            throw new Error(modelResponseError.message);
         }
 
         // update the conversation's last updated at and last message snippet
@@ -356,8 +348,8 @@ export async function saveMessages(
             console.log("Error updating conversation:", updateError);
             throw new Error(updateError.message);
         }
-        console.log("Messages saved successfully")
-        return true;
+        
+        return modelMessage[0]
     } catch (error) {
         throw error;
     }
@@ -483,13 +475,13 @@ export async function respondToMessage(
         // call the AI model
         const responseText = await askModal(prompt);
         // save message to conversation
-        await saveMessages(message, responseText, conversationId, characterId, userId, );
+        const modelMessage = await saveMessages(message, responseText, conversationId, characterId, userId, );
         // check to generate conversation title
         await generateAndSaveConversationTitle(conversationId);
         // decrement user's free turns
         await reduceUserFreeTurns(userId);
         
-        return responseText;
+        return modelMessage;
     } catch (error) {
         throw error;
     }
