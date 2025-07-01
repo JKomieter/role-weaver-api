@@ -11,3 +11,4 @@ lib-cov
 coverage
 
 .env
+src/script.ts

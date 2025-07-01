@@ -1,6 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
-import envConfig from "./envConfig";
+import OpenAI from "openai";
+export const client = new OpenAI();
 
-const ai = new GoogleGenAI({ apiKey: envConfig.geminiApiKey });
-
-export default ai;
