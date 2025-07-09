@@ -1,0 +1,442 @@
+import { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import logger from "../config/logger";
+import { openai } from "../config/openai";
+import { initializePinecone } from "../config/pinecone";
+import supabase from "../db/client";
+import { OpenAIError, QueryError } from "../middleware/errorHandler";
+import { Category, Message, MessageStatus, Role, Thread } from "../types/queryTypes";
+import { Response } from "express";
+import clients from "../utils/clientsStore";
+
+const CAT_WEIGHT: Record<Category, number> = {
+    persona_detail: 1.00,
+    style: 0.80,
+    relationship: 0.70,
+    case_history: 0.60,
+    lore: 0.50,
+    environment: 0.40,
+    appearance: 0.20,
+};
+
+export async function selectThreadMessages(thread: Thread | null): Promise<Message[]> {
+    if (!thread) {
+        logger.info("Thread is null, returning empty message list");
+        return [];
+    }
+    try {
+        const { data, error } = await supabase
+            .from('messages')
+            .select('*')
+            .eq('fk_thread_id', thread.id)
+            .order('created_at', { ascending: true });
+        if (error && error.code === 'PGRST116') {
+            logger.info(`No messages found for thread ID: ${thread.id}`);
+            return [];
+        }
+        if (error) {
+            logger.error(`Error fetching chat messages: ${error.message}`);
+            throw new QueryError('Error fetching chat messages', error);
+        }
+        logger.info(`Fetched ${data.length} messages for thread ID: ${thread.id}`);
+        return data;
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function selectThread(threadId: string): Promise<Thread | null> {
+    try {
+        const { data, error } = await supabase
+            .from('threads')
+            .select('*')
+            .eq('id', threadId)
+            .single();
+
+        if (error && error.code === 'PGRST116') {
+            logger.error(`Error fetching thread: ${error.message}`);
+            return null
+        }
+        if (error) {
+            logger.error(`Error fetching thread: ${JSON.stringify(error)}`);
+            throw new QueryError('Error fetching thread', error);
+        }
+        logger.info(`Fetched thread with ID: ${threadId}`);
+        return data;
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function insertThread({
+    threadId,
+    characterId = null,
+    userId = null
+}: {
+    threadId: string,
+    characterId: string | null,
+    userId: string | null,
+}) {
+    try {
+        // check if the thread already exists
+        const existingThread = await selectThread(threadId);
+        if (existingThread) {
+            logger.info(`Thread with ID ${threadId} already exists, skipping insert`);
+            return;
+        }
+
+        const { error } = await supabase
+            .from('threads')
+            .insert({
+                id: threadId,
+                fk_character_id: characterId,
+                fk_user_id: userId,
+            })
+            .select('id')
+            .single();
+
+        if (error) {
+            throw new QueryError('Error inserting thread', error);
+        }
+
+        logger.info(`Inserted new thread with ID`);
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function insertMessage({
+    content,
+    role,
+    threadId,
+    userId = null,
+    characterId = null,
+    status = 'pending'
+}: {
+    content: string,
+    role: Role,
+    threadId: string,
+    userId: string | null,
+    characterId: string | null,
+    status?: MessageStatus
+}): Promise<string> {
+    try {
+        const { data, error } = await supabase
+            .from('messages')
+            .insert({
+                content,
+                role,
+                status,
+                fk_thread_id: threadId,
+                fk_user_id: userId,
+                fk_character_id: characterId,
+            })
+            .select('id')
+            .single();
+
+        if (error) {
+            throw new QueryError('Error inserting message', error);
+        }
+
+        logger.info(`Inserted message with ID ${data.id} for thread ID: ${threadId}`);
+        return data.id;
+    } catch (error) {
+        throw error
+    }
+}
+
+
+function finalScore(fields: Record<string, any>): number {
+    const now = Date.now();
+    const sim = fields.score;                       // cosine 0-1
+    const catW = CAT_WEIGHT[fields.type as Category];
+    const recW = fields.released_at          // optional freshness boost
+        ? Math.exp(
+            -(now - Date.parse(fields.released_at)) /
+            (1000 * 60 * 60 * 24 * 90)           // 90-day half-life
+        )
+        : 1;
+    return sim * catW * recW;
+}
+
+export async function getPinconeContext({
+    characterId,
+    content
+}: {
+    characterId: string,
+    content: string
+}) {
+    try {
+        const { pineconeIndex } = await initializePinecone();
+        const namespace = pineconeIndex.namespace(characterId);
+        const response = await namespace.searchRecords({
+            query: {
+                inputs: { text: content },
+                topK: 5,
+            },
+        })
+        const ranked = response.result.hits
+            .sort((a, b) => finalScore(b.fields) - finalScore(a.fields))
+            .slice(0, 5)
+            .map(hit => ({
+                text: (hit.fields as { text?: string }).text || '',
+            }))
+            .filter(Boolean)
+            .map(hit => hit.text);
+        const prompt = ranked.join('\n\n');
+        return prompt
+    } catch (error) {
+        throw error
+    }
+}
+
+async function getPersonaPromptAndModePromptModifier({
+    modeId,
+    characterId
+}: {
+    modeId: string,
+    characterId: string
+}): Promise<{
+    personaPrompt: string,
+    modePromptModifier: string
+}> {
+    try {
+        const { data: personaPrompt, error: personaError } = await supabase
+            .from('characters')
+            .select('persona_prompt')
+            .eq('id', characterId)
+            .single();
+        if (personaError) {
+            throw new QueryError('Error fetching persona prompt', personaError);
+        }
+        const { data: modePromptModifier, error: modeError } = await supabase
+            .from('modes')
+            .select('prompt_modifier')
+            .eq('id', modeId)
+            .single();
+        if (modeError) {
+            throw new QueryError('Error fetching mode prompt modifier', modeError);
+        }
+        return {
+            personaPrompt: personaPrompt.persona_prompt,
+            modePromptModifier: modePromptModifier.prompt_modifier
+        };
+    } catch (error) {
+        throw error
+    }
+}
+
+async function getMemoryContext({
+    threadId,
+}: { threadId: string }): Promise<{
+    messages: Message[],
+    summary: string
+}> {
+    try {
+        let pastMessages: Message[] = [];
+        let summary = '';
+        // get last 7 messages from the thread
+        const { data: messages, error: messagesError } = await supabase
+            .from('messages')
+            .select('*')
+            .eq('fk_thread_id', threadId)
+            .in('status', ['pending', 'completed', 'error'])
+            .order('created_at', { ascending: false })
+            .limit(9);
+
+        /* 😒 ignore 'PGRST116' error as it indicates no messages found */
+        if (messagesError && messagesError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching thread messages', messagesError);
+        }
+        if (messages && messages.length > 0) {
+            // get messages index before the system message
+            const systemIndex = messages.findIndex(msg => msg.role === 'system');
+            if (systemIndex !== -1) {
+                // take messages before the system message
+                pastMessages = messages.slice(0, systemIndex).reverse();
+            } else {
+                // exclude the last message as it is the current user input
+                pastMessages = messages.slice(0, -1).reverse();
+            }
+        }
+
+        // check and grab summary from thread memories  
+        const { data: memory, error: memoryError } = await supabase
+            .from('thread_memories')
+            .select('*')
+            .eq('fk_thread_id', threadId)
+            .single();
+        /* 😒 ignore 'PGRST116' error as it indicates no memory found */
+        if (memoryError && memoryError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching thread memory', memoryError);
+        }
+        if (memory && memory.summary) {
+            summary = memory.summary;
+        }
+
+        return {
+            messages: pastMessages,
+            summary: `## Memory Summary:\n${summary || 'No summary available.'}`
+        }
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function buildPrompt({
+    characterId,
+    content,
+    modeId,
+    threadId
+}: {
+    characterId: string,
+    content: string,
+    modeId: string
+    threadId: string
+}): Promise<Array<ChatCompletionMessageParam>> {
+    try {
+        const pineconeContext = await getPinconeContext({ characterId, content });
+        const { personaPrompt, modePromptModifier } = await getPersonaPromptAndModePromptModifier({ modeId, characterId });
+        const { messages, summary } = await getMemoryContext({ threadId });
+        const system = [pineconeContext, personaPrompt, modePromptModifier, summary].join('\n\n');
+        const prompt = [
+            { role: "developer", content: system },
+            ...messages.map(({ role, content }) => ({ role, content })),
+            { role: "user", content }
+        ] as unknown as ChatCompletionMessageParam[]
+
+        return prompt;
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function broadcastToClients({
+    threadId,
+    evt,
+    data
+}: {
+    threadId: string,
+    evt: string,
+    data: any
+}) {
+    try {
+        if (!clients.has(threadId)) {
+            logger.info(`No clients connected for thread ID: ${threadId}`);
+            return;
+        }
+        const responses = clients.get(threadId);
+        if (!responses) {
+            logger.info(`No responses found for thread ID: ${threadId}`);
+            return;
+        }
+        for (const res of responses) {
+            res.write(`event: ${evt}\ndata: ${JSON.stringify(data)}\n\n`);
+        }
+    } catch (error) {
+        logger.error(`Error broadcasting to clients for thread ID ${threadId}: ${error}`);
+    }
+}
+
+export async function streamToOpenAI({
+    content,
+    threadId,
+    userMessageId,
+    assistantMessageId,
+    userId,
+    characterId,
+    modeId,
+}: {
+    content: string,
+    threadId: string,
+    userMessageId: string,
+    assistantMessageId: string,
+    userId: string | null,
+    characterId: string,
+    modeId: string
+}) {
+    try {
+        const prompt = await buildPrompt({
+            characterId,
+            content,
+            modeId,
+            threadId
+        });
+
+        // Call OpenAI API to get the response stream
+        const responseStream = await openai.chat.completions.create({
+            model: 'gpt-4',
+            messages: [...prompt],
+            stream: true,
+            max_tokens: 1000, // Adjust as needed
+            temperature: 0.7, // Adjust as needed
+        });
+
+        let isUserMessagesUpdated = false;
+        let aiResponse = ''
+        // Process the response stream
+        for await (const part of responseStream) {
+            try {
+                if (part.choices[0].delta.content) {
+                    const delta = part.choices[0]?.delta?.content;
+                    if (!delta) continue;
+                    // Broadcast the delta to all connected clients
+                    await broadcastToClients({
+                        threadId,
+                        evt: 'token',
+                        data: { content: delta, characterId, userId }
+                    });
+                    // partial update of the AI message in the database
+                    if (assistantMessageId) {
+                        aiResponse += delta;
+                        await supabase
+                            .from('messages')
+                            .update({ content: aiResponse , status: 'typing' })
+                            .eq('id', assistantMessageId);
+                    }
+                    // Update the user message in the database
+                    if (!isUserMessagesUpdated) {
+                        await supabase
+                            .from('messages')
+                            .update({ status: 'sent' })
+                            .eq('id', userMessageId);
+                        isUserMessagesUpdated = true;
+                    }
+                }
+            } catch (error) {
+                // broadcast error to clients
+                logger.error(`Error processing response part: ${error}`);
+                await broadcastToClients({
+                    threadId,
+                    evt: 'error',
+                    data: { error: 'Error processing response part', characterId, userId }
+                });
+                throw new OpenAIError('Error processing response part', error);
+            }
+            logger.info(`Streaming response analysis`, {
+                threadId,
+                userMessageId,
+                assistantMessageId,
+                delta: part.choices[0].delta.content,
+                promptTokens: part.usage?.prompt_tokens,
+                totalTokens: part.usage?.total_tokens,
+                completionTokens: part.usage?.completion_tokens
+            });
+        }
+        // Finalize the AI message in the database
+        if (assistantMessageId) {
+            await supabase
+                .from('messages')
+                .update({ content: aiResponse, status: 'completed' })
+                .eq('id', assistantMessageId);
+        }
+
+        // Broadcast the final AI message to all connected clients
+        await broadcastToClients({
+            threadId,
+            evt: 'done',
+            data: { characterId, userId }
+        });
+    } catch (error) {
+        throw error
+    }
+}

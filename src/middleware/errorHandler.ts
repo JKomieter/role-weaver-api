@@ -43,6 +43,14 @@ export class QueryError extends AppError {
   }
 }
 
+export class OpenAIError extends AppError {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
+    super(message, 502); // Bad Gateway for OpenAI errors
+    this.originalError = originalError;
+  }
+}
+
 export default function errorHandler(error: Error, req: Request, res: Response, next: NextFunction) {
   const isAppError = error instanceof AppError;
   const statusCode = isAppError ? (error as AppError).statusCode : 500;
@@ -66,7 +74,11 @@ export default function errorHandler(error: Error, req: Request, res: Response, 
     error: {
       message: error.message,
       name: error.name,
-      ...(isDevEnvironment && { stack: error.stack }),
+      ...(isDevEnvironment && { 
+        name: error.name,
+        stack: error.stack, 
+        errorType: error.constructor.name,
+      }),
     }
   });
   

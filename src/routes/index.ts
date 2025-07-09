@@ -1,12 +1,12 @@
 import { Router } from "express";
 import charactersRouter from "./charactersRoutes";
 import userRouter from "./userRoutes";
-import sessionRouter from "./sessionRoutes";
+import threadRouter from "./threadRoutes";
 
 const router = Router();
 
 router.use('/users', userRouter)
 router.use('/characters', charactersRouter);
-router.use('/sessions', sessionRouter);
+router.use('/threads', threadRouter);
 
 export default router;

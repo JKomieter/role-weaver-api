@@ -1,15 +1,20 @@
+export type MessageStatus = 'pending' | 'error' | 'typing' | 'completed' | 'thinking';
+
+export type Role = 'user' | 'assistant' | 'system';
+
 export interface Message {
     id: string;
     content: string;
     created_at: string;
-    fk_session_id: string;
+    fk_thread_id: string;
     fk_user_id: string | null;
-    sender: 'user' | 'ai';
+    fk_character_id: string | null;
+    role: Role;
     token_cost: number | null;
-    status: 'pending' | 'sent' | 'error' | 'typing' | 'complete';
+    status: MessageStatus;
 }
 
-export interface Session {
+export interface Thread {
     id: string;
     created_at: string;
     fk_user_id: string | null;
@@ -19,3 +24,6 @@ export interface Session {
     archived: boolean | null;
     updated_at: string | null;
 }
+
+export type Category = 
+'lore' | 'relationship' | 'case_history' | 'environment' | 'appearance' | 'style' | 'persona_detail';
