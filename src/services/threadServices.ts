@@ -5,8 +5,8 @@ import { initializePinecone } from "../config/pinecone";
 import supabase from "../db/client";
 import { OpenAIError, QueryError } from "../middleware/errorHandler";
 import { Category, Message, MessageStatus, Role, Thread } from "../types/queryTypes";
-import { Response } from "express";
 import clients from "../utils/clientsStore";
+import envConfig from "../config/envConfig";
 
 const CAT_WEIGHT: Record<Category, number> = {
     persona_detail: 1.00,
@@ -18,7 +18,7 @@ const CAT_WEIGHT: Record<Category, number> = {
     appearance: 0.20,
 };
 
-export async function selectThreadMessages(thread: Thread | null): Promise<Message[]> {
+export async function selectThreadMessages(thread: Thread | null, page: number): Promise<Message[]> {
     if (!thread) {
         logger.info("Thread is null, returning empty message list");
         return [];
@@ -28,17 +28,15 @@ export async function selectThreadMessages(thread: Thread | null): Promise<Messa
             .from('messages')
             .select('*')
             .eq('fk_thread_id', thread.id)
+            .in('status', ['pending', 'completed', 'error'])
+            .range(page * 30, (page + 1) * 30 - 1) // assuming 10 messages per page
             .order('created_at', { ascending: true });
-        if (error && error.code === 'PGRST116') {
-            logger.info(`No messages found for thread ID: ${thread.id}`);
-            return [];
-        }
-        if (error) {
+        if (error && error.code !== 'PGRST116') {
             logger.error(`Error fetching chat messages: ${error.message}`);
             throw new QueryError('Error fetching chat messages', error);
         }
-        logger.info(`Fetched ${data.length} messages for thread ID: ${thread.id}`);
-        return data;
+        logger.info(`Fetched ${data?.length || 0} messages for thread ID: ${thread.id}`);
+        return data || [];
     } catch (error) {
         throw error
     }
@@ -51,12 +49,7 @@ export async function selectThread(threadId: string): Promise<Thread | null> {
             .select('*')
             .eq('id', threadId)
             .single();
-
-        if (error && error.code === 'PGRST116') {
-            logger.error(`Error fetching thread: ${error.message}`);
-            return null
-        }
-        if (error) {
+        if (error && error.code !== 'PGRST116') {
             logger.error(`Error fetching thread: ${JSON.stringify(error)}`);
             throw new QueryError('Error fetching thread', error);
         }
@@ -104,46 +97,57 @@ export async function insertThread({
     }
 }
 
-export async function insertMessage({
-    content,
-    role,
-    threadId,
-    userId = null,
-    characterId = null,
-    status = 'pending'
-}: {
-    content: string,
-    role: Role,
-    threadId: string,
-    userId: string | null,
-    characterId: string | null,
-    status?: MessageStatus
-}): Promise<string> {
+export async function insertMessage(
+    messages: {
+        content: string,
+        role: Role,
+        threadId: string,
+        userId: string | null,
+        characterId: string | null,
+        status?: MessageStatus
+    }[]
+) {
     try {
         const { data, error } = await supabase
             .from('messages')
-            .insert({
-                content,
-                role,
-                status,
-                fk_thread_id: threadId,
-                fk_user_id: userId,
-                fk_character_id: characterId,
-            })
+            .insert(messages.map(message => ({
+                content: message.content,
+                role: message.role,
+                fk_thread_id: message.threadId,
+                fk_user_id: message.userId,
+                fk_character_id: message.characterId,
+                status: message.status || 'pending'
+            })))
             .select('id')
-            .single();
 
         if (error) {
-            throw new QueryError('Error inserting message', error);
+            console.error(JSON.stringify(error));
+            throw new QueryError('Error inserting messages', error);
         }
 
-        logger.info(`Inserted message with ID ${data.id} for thread ID: ${threadId}`);
-        return data.id;
+        logger.info(`Inserted ${data.length} messages into the database`);
+        // Return the IDs of the inserted messages
+        return data.map(msg => msg.id);
     } catch (error) {
         throw error
     }
 }
 
+export async function deleteMessages(ids: string[]) {
+    try {
+        const { error } = await supabase
+            .from('messages')
+            .delete()
+            .in('id', ids);
+        if (error) {
+            console.error(JSON.stringify(error));
+            throw new QueryError('Error deleting messages', error);
+        }
+        logger.info(`Deleted ${ids.length} messages from the database`);
+    } catch (error) {
+        throw error
+    }
+}
 
 function finalScore(fields: Record<string, any>): number {
     const now = Date.now();
@@ -218,7 +222,7 @@ async function getPersonaPromptAndModePromptModifier({
         }
         return {
             personaPrompt: personaPrompt.persona_prompt,
-            modePromptModifier: modePromptModifier.prompt_modifier
+            modePromptModifier: `## Mode Prompt Modifier:\n${modePromptModifier?.prompt_modifier}'}`
         };
     } catch (error) {
         throw error
@@ -322,12 +326,12 @@ export async function broadcastToClients({
     try {
         if (!clients.has(threadId)) {
             logger.info(`No clients connected for thread ID: ${threadId}`);
-            return;
+            throw new OpenAIError(`No clients connected for thread ID: ${threadId}`);
         }
         const responses = clients.get(threadId);
         if (!responses) {
             logger.info(`No responses found for thread ID: ${threadId}`);
-            return;
+            throw new OpenAIError(`No responses found for thread ID: ${threadId}`);
         }
         for (const res of responses) {
             res.write(`event: ${evt}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -354,89 +358,146 @@ export async function streamToOpenAI({
     characterId: string,
     modeId: string
 }) {
+    // Check if the thread exists
+    const thread = await selectThread(threadId);
+    if (!thread) {
+        broadcastToClients({
+            threadId,
+            evt: 'user_error',
+            data: { 
+                error: `Thread with ID ${threadId} does not exist`, 
+                characterId, 
+                userId
+            }
+        });
+        throw new OpenAIError(`Thread with ID ${threadId} does not exist`);
+    }
+
+    let prompt: ChatCompletionMessageParam[] = []
     try {
-        const prompt = await buildPrompt({
+        prompt = await buildPrompt({
             characterId,
             content,
             modeId,
             threadId
         });
-
-        // Call OpenAI API to get the response stream
-        const responseStream = await openai.chat.completions.create({
-            model: 'gpt-4',
-            messages: [...prompt],
-            stream: true,
-            max_tokens: 1000, // Adjust as needed
-            temperature: 0.7, // Adjust as needed
+    } catch (error) {
+        await deleteMessages([userMessageId, assistantMessageId])
+        broadcastToClients({
+            threadId,
+            evt: 'user_error',
+            data: { 
+                error: 'Error streaming response from OpenAI', 
+                characterId, 
+                userId,
+                ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
+            }
         });
+        throw new OpenAIError('Error building prompt', error);
+    }
 
-        let isUserMessagesUpdated = false;
-        let aiResponse = ''
-        // Process the response stream
-        for await (const part of responseStream) {
-            try {
-                if (part.choices[0].delta.content) {
-                    const delta = part.choices[0]?.delta?.content;
-                    if (!delta) continue;
-                    // Broadcast the delta to all connected clients
-                    await broadcastToClients({
-                        threadId,
-                        evt: 'token',
-                        data: { content: delta, characterId, userId }
-                    });
-                    // partial update of the AI message in the database
-                    if (assistantMessageId) {
-                        aiResponse += delta;
-                        await supabase
-                            .from('messages')
-                            .update({ content: aiResponse , status: 'typing' })
-                            .eq('id', assistantMessageId);
-                    }
-                    // Update the user message in the database
-                    if (!isUserMessagesUpdated) {
-                        await supabase
-                            .from('messages')
-                            .update({ status: 'sent' })
-                            .eq('id', userMessageId);
-                        isUserMessagesUpdated = true;
-                    }
-                }
-            } catch (error) {
-                // broadcast error to clients
-                logger.error(`Error processing response part: ${error}`);
+    // Call OpenAI API to get the response stream
+    const responseStream = await openai.chat.completions.create({
+        model: 'gpt-4.1',
+        messages: [...prompt],
+        stream: true,
+        max_tokens: 1000, // Adjust as needed
+        temperature: 0.7, // Adjust as needed
+    });
+
+    let isUserMessagesUpdated = false;
+    let aiResponse = ''
+    let tokenCount = 0;
+    const BATCH_SIZE = 10;
+    // Process the response stream
+    for await (const part of responseStream) {
+        try {
+            if (part.choices[0].delta.content) {
+                const delta = part.choices[0]?.delta?.content;
+                if (!delta) continue;
+                // Broadcast the delta to all connected clients
                 await broadcastToClients({
                     threadId,
-                    evt: 'error',
-                    data: { error: 'Error processing response part', characterId, userId }
+                    evt: 'token',
+                    data: { content: delta, characterId, userId }
                 });
-                throw new OpenAIError('Error processing response part', error);
+                // partial update of the AI message in the database
+                aiResponse += delta;
+                tokenCount++;
+                if (tokenCount % BATCH_SIZE === 0) {
+                    await supabase
+                        .from('messages')
+                        .update({ content: aiResponse, status: 'typing' })
+                        .eq('id', assistantMessageId);
+                }
+                // Update the user message in the database
+                if (!isUserMessagesUpdated) {
+                    await supabase
+                        .from('messages')
+                        .update({ status: 'sent' })
+                        .eq('id', userMessageId);
+                    isUserMessagesUpdated = true;
+                }
             }
-            logger.info(`Streaming response analysis`, {
+        } catch (error) {
+            // broadcast error to clients
+            await deleteMessages([userMessageId, assistantMessageId])
+            await broadcastToClients({
                 threadId,
-                userMessageId,
-                assistantMessageId,
-                delta: part.choices[0].delta.content,
-                promptTokens: part.usage?.prompt_tokens,
-                totalTokens: part.usage?.total_tokens,
-                completionTokens: part.usage?.completion_tokens
+                evt: 'assistant_error',
+                data: { 
+                    error: 'Error processing response part',
+                    characterId, 
+                    userId,
+                    ...(envConfig.nodeEnv === 'development' ? { debug: error } : {}) 
+                }
             });
+            throw new OpenAIError('Error processing response part', error);
         }
-        // Finalize the AI message in the database
-        if (assistantMessageId) {
-            await supabase
-                .from('messages')
-                .update({ content: aiResponse, status: 'completed' })
-                .eq('id', assistantMessageId);
-        }
-
-        // Broadcast the final AI message to all connected clients
-        await broadcastToClients({
+        logger.info(`Streaming response analysis`, {
             threadId,
-            evt: 'done',
-            data: { characterId, userId }
+            userMessageId,
+            assistantMessageId,
+            delta: part.choices[0].delta.content,
+            promptTokens: part.usage?.prompt_tokens,
+            totalTokens: part.usage?.total_tokens,
+            completionTokens: part.usage?.completion_tokens
         });
-    } catch (error) {
-        throw error
     }
+    // Finalize the AI message in the database
+    if (assistantMessageId) {
+        await supabase
+            .from('messages')
+            .update({ content: aiResponse, status: 'completed' })
+            .eq('id', assistantMessageId);
+    }
+
+    // end broadcast
+    await endBroadcast(threadId);
 }
+
+
+async function endBroadcast(threadId: string) {
+    await broadcastToClients({
+        threadId,
+        evt: 'done',
+        data: { message: 'Response completed', threadId }
+    });
+    logger.info(`Broadcasted end of response for thread ID: ${threadId}`);
+
+    const responses = clients.get(threadId);
+    if (responses) {
+        responses.forEach(res => {
+            try {
+                res.end();
+            } catch (err) {
+                logger.warn(`Failed to end SSE response for thread ${threadId}: ${err}`);
+            }
+        });
+    }
+    logger.info(`Closed connections for thread ID: ${threadId}`);
+
+    clients.delete(threadId);
+    logger.info(`Removed thread ID: ${threadId} from clients store`);
+}
+    

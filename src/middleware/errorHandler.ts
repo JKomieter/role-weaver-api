@@ -6,31 +6,42 @@ import envConfig from '../config/envConfig';
 export class AppError extends Error {
   statusCode: number;
   isOperational: boolean;
+  originalError?: any;
   
-  constructor(message: string, statusCode = 500) {
+  constructor(message: string, originalError?: any) {
     super(message);
-    this.statusCode = statusCode;
+    this.statusCode = 500; // Default to Internal Server Error
     this.isOperational = true; // Operational errors are expected errors
-    
+    this.originalError = originalError; // You can set this if you have an original error
+
     Error.captureStackTrace(this, this.constructor);
   }
 }
 
 export class ValidationError extends AppError {
-  constructor(message: string) {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
     super(message, 400); // Bad Request
+    this.originalError = originalError; // You can set this if you have an original error
+    this.statusCode = 400; // Bad Request
   }
 }
 
 export class AuthorizationError extends AppError {
-  constructor(message: string) {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
     super(message, 403); // Forbidden
+    this.originalError = originalError; // You can set this if you have an original error
+    this.statusCode = 403; // Forbidden
   }
 }
 
 export class NotFoundError extends AppError {
-  constructor(message: string) {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
     super(message, 404); // Not Found
+    this.originalError = originalError; // You can set this if you have an original error
+    this.statusCode = 404; // Not Found
   }
 }
 
@@ -38,8 +49,9 @@ export class QueryError extends AppError {
   originalError?: any;
   
   constructor(message: string, originalError?: any) {
-    super(message, 400); // Bad Request for most query errors
+    super(message, 400); // Bad Request for query errors
     this.originalError = originalError;
+    this.statusCode = 400; // Bad Request
   }
 }
 
@@ -48,13 +60,23 @@ export class OpenAIError extends AppError {
   constructor(message: string, originalError?: any) {
     super(message, 502); // Bad Gateway for OpenAI errors
     this.originalError = originalError;
+    this.statusCode = 502; // Bad Gateway
   }
 }
 
-export default function errorHandler(error: Error, req: Request, res: Response, next: NextFunction) {
+export default function errorHandler(error: any, req: Request, res: Response, next: NextFunction) {
   const isAppError = error instanceof AppError;
-  const statusCode = isAppError ? (error as AppError).statusCode : 500;
-  
+  const statusCode = isAppError ? error.statusCode : 500;
+  const isDevEnvironment = envConfig.nodeEnv === 'development';
+
+  // Extract database error details if present
+  const dbErrorDetails = isAppError && error.originalError ? {
+    message: error.originalError.message,
+    code: error.originalError.code,
+    hint: error.originalError.hint,
+    details: error.originalError.details,
+  } : null;
+
   // Log error details
   logger.error(`Error occurred: ${error.message}`, {
     name: error.name,
@@ -62,32 +84,28 @@ export default function errorHandler(error: Error, req: Request, res: Response, 
     requestId: req.headers['x-request-id'],
     method: req.method,
     url: req.url,
-    statusCode: statusCode,
-    isOperational: isAppError ? (error as AppError).isOperational : false
+    statusCode,
+    isOperational: isAppError ? error.isOperational : false,
+    ...(dbErrorDetails && isDevEnvironment && { dbError: dbErrorDetails }),
   });
 
-  // Only include stack traces in development environment
-  const isDevEnvironment = envConfig.nodeEnv === 'development';
-  
+  // Only include stack traces and DB error details in development
+
   res.status(statusCode).json({
     success: false,
     error: {
       message: error.message,
       name: error.name,
-      ...(isDevEnvironment && { 
-        name: error.name,
-        stack: error.stack, 
-        errorType: error.constructor.name,
+      ...(isDevEnvironment && {
+        stack: error.stack,
+        errorType: error.constructor?.name,
+        ...(dbErrorDetails && { dbError: dbErrorDetails }),
       }),
     }
   });
-  
-  // If this is not an operational error (i.e., an unexpected programming error)
-  // we might want to do something more drastic like crash the process
+
+  // Optionally handle non-operational errors in production
   if (!isAppError && !isDevEnvironment) {
-    // In production, for unexpected errors, you might want to:
-    // 1. Log to a monitoring service
-    // 2. Restart the process via PM2, Docker, etc.
-    // process.exit(1); // Uncomment if you want to crash and restart
+    // process.exit(1);
   }
 }
