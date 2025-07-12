@@ -9,7 +9,6 @@ charactersRouter.use(protect)
 
 charactersRouter.get('/', getCharacters);
 
-charactersRouter.get('/:id', param('id'), getCharacter);
-
+charactersRouter.get('/:id', param('id').isUUID(), getCharacter);
 
 export default charactersRouter;

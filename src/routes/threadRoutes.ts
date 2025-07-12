@@ -7,7 +7,7 @@ const threadRouter = Router();
 
 threadRouter.get(
     "/chat/stream/:threadId",
-    param('threadId'),
+    param('threadId').isUUID(),
     query('page').optional().isInt({ min: 0 }),
     threadChatStream
 )
@@ -16,13 +16,13 @@ threadRouter.use(protect);
 
 threadRouter.post(
     "/chat/send/:threadId", 
-    param('threadId'), 
-    body('content'),
-    body('modeId'),
-    body('characterId'),
+    param('threadId').isUUID(), 
+    body('content').isString().notEmpty(),
+    body('modeId').isUUID(),
+    body('characterId').isUUID(),
     send
 );
 
-threadRouter.get("/:id", param('id'), getThread);
+threadRouter.get("/:id", param('id').isUUID(), getThread);
 
 export default threadRouter;

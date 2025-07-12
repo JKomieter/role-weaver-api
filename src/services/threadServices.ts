@@ -32,8 +32,7 @@ export async function selectThreadMessages(thread: Thread | null, page: number):
             .range(page * 30, (page + 1) * 30 - 1) // assuming 10 messages per page
             .order('created_at', { ascending: true });
         if (error && error.code !== 'PGRST116') {
-            logger.error(`Error fetching chat messages: ${error.message}`);
-            throw new QueryError('Error fetching chat messages', error);
+            throw new QueryError('Thread messages cannot be found', error);
         }
         logger.info(`Fetched ${data?.length || 0} messages for thread ID: ${thread.id}`);
         return data || [];
@@ -50,8 +49,7 @@ export async function selectThread(threadId: string): Promise<Thread | null> {
             .eq('id', threadId)
             .single();
         if (error && error.code !== 'PGRST116') {
-            logger.error(`Error fetching thread: ${JSON.stringify(error)}`);
-            throw new QueryError('Error fetching thread', error);
+            throw new QueryError('Thread cannot be found', error);
         }
         logger.info(`Fetched thread with ID: ${threadId}`);
         return data;
@@ -97,7 +95,7 @@ export async function insertThread({
     }
 }
 
-export async function insertMessage(
+export async function insertMessages(
     messages: {
         content: string,
         role: Role,
@@ -222,7 +220,7 @@ async function getPersonaPromptAndModePromptModifier({
         }
         return {
             personaPrompt: personaPrompt.persona_prompt,
-            modePromptModifier: `## Mode Prompt Modifier:\n${modePromptModifier?.prompt_modifier}'}`
+            modePromptModifier: modePromptModifier?.prompt_modifier
         };
     } catch (error) {
         throw error
@@ -232,20 +230,19 @@ async function getPersonaPromptAndModePromptModifier({
 async function getMemoryContext({
     threadId,
 }: { threadId: string }): Promise<{
-    messages: Message[],
+    messages: Array<{ role: Role, content: string }>,
     summary: string
 }> {
     try {
-        let pastMessages: Message[] = [];
+        let pastMessages: Array<{ role: Role, content: string }> = [];
         let summary = '';
-        // get last 7 messages from the thread
         const { data: messages, error: messagesError } = await supabase
             .from('messages')
-            .select('*')
+            .select('role, content')
             .eq('fk_thread_id', threadId)
             .in('status', ['pending', 'completed', 'error'])
             .order('created_at', { ascending: false })
-            .limit(9);
+            .limit(16); // last 8 user+assistant pairs
 
         /* 😒 ignore 'PGRST116' error as it indicates no messages found */
         if (messagesError && messagesError.code !== 'PGRST116') {
@@ -266,7 +263,7 @@ async function getMemoryContext({
         // check and grab summary from thread memories  
         const { data: memory, error: memoryError } = await supabase
             .from('thread_memories')
-            .select('*')
+            .select('summary')
             .eq('fk_thread_id', threadId)
             .single();
         /* 😒 ignore 'PGRST116' error as it indicates no memory found */
@@ -364,9 +361,9 @@ export async function streamToOpenAI({
         broadcastToClients({
             threadId,
             evt: 'user_error',
-            data: { 
-                error: `Thread with ID ${threadId} does not exist`, 
-                characterId, 
+            data: {
+                error: `Thread with ID ${threadId} does not exist`,
+                characterId,
                 userId
             }
         });
@@ -386,9 +383,9 @@ export async function streamToOpenAI({
         broadcastToClients({
             threadId,
             evt: 'user_error',
-            data: { 
-                error: 'Error streaming response from OpenAI', 
-                characterId, 
+            data: {
+                error: 'Error streaming response from OpenAI',
+                characterId,
                 userId,
                 ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
             }
@@ -434,7 +431,7 @@ export async function streamToOpenAI({
                 if (!isUserMessagesUpdated) {
                     await supabase
                         .from('messages')
-                        .update({ status: 'sent' })
+                        .update({ status: 'completed' })
                         .eq('id', userMessageId);
                     isUserMessagesUpdated = true;
                 }
@@ -445,24 +442,15 @@ export async function streamToOpenAI({
             await broadcastToClients({
                 threadId,
                 evt: 'assistant_error',
-                data: { 
+                data: {
                     error: 'Error processing response part',
-                    characterId, 
+                    characterId,
                     userId,
-                    ...(envConfig.nodeEnv === 'development' ? { debug: error } : {}) 
+                    ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
                 }
             });
             throw new OpenAIError('Error processing response part', error);
         }
-        logger.info(`Streaming response analysis`, {
-            threadId,
-            userMessageId,
-            assistantMessageId,
-            delta: part.choices[0].delta.content,
-            promptTokens: part.usage?.prompt_tokens,
-            totalTokens: part.usage?.total_tokens,
-            completionTokens: part.usage?.completion_tokens
-        });
     }
     // Finalize the AI message in the database
     if (assistantMessageId) {
@@ -474,6 +462,10 @@ export async function streamToOpenAI({
 
     // end broadcast
     await endBroadcast(threadId);
+    logger.info('Streaming Response', { ...responseStream })
+
+    // Call summarization
+    await maybeSummarize(threadId)
 }
 
 
@@ -500,4 +492,78 @@ async function endBroadcast(threadId: string) {
     clients.delete(threadId);
     logger.info(`Removed thread ID: ${threadId} from clients store`);
 }
-    
+
+function buildSummarizationPrompt(messages: Array<{ role: Role, content: string }>, summary: string): string {
+    return (
+        `You are Summary-Bot for a chat thread. Your task is to summarize the conversation in a concise and informative manner.
+    Current summary:
+    """
+    ${summary}
+    """
+
+    Dialogue to compress (keep order):
+    """
+    ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
+    """
+
+    In ≤120 tokens, update the summary so it includes the new information and
+    retains important names, goals, and constraints.  Omit small talk.  
+    Return ONLY the revised summary text.`
+    )
+}
+
+async function maybeSummarize(threadId: string) {
+    try {
+        // count the last messages with 'role' = 'assistant' and 'status' = 'completed'
+        const { data: count, error: countError } = await supabase.rpc('count_new_assistant_msgs', { p_thread: threadId });
+        if (countError && countError.code !== 'PGRST116') {
+            throw new QueryError('Error counting new assistant messages', countError);
+        }
+        if (count < 8) {
+            logger.info(`Thread ${threadId} has less than 8 messages, skipping summarization`);
+            return;
+        }
+
+        // get the summary from the thread memories
+        const { data: mem, error: memError } = await supabase
+            .from('thread_memories')
+            .select('last_summary_at, summary')
+            .eq('fk_thread_id', threadId)
+            .single();
+        if (memError && memError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching thread memory', memError);
+        }
+
+        // get the last messages
+        const { data: msgs, error: msgsError } = await supabase
+            .from('messages')
+            .select('role, content')
+            .eq('fk_thread_id', threadId)
+            .gt('created_at', mem?.last_summary_at || '1970-01-01T00:00:00Z')
+            .order('created_at', { ascending: true })
+
+        // build the summarization prompt
+        const prompt = buildSummarizationPrompt(msgs || [], mem?.summary || '').trim();
+
+        const { choices } = await openai.chat.completions.create({
+            model: 'pt-3.5-turbo-0125',
+            messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
+            max_completion_tokens: 120,
+            temperature: 0.3,
+        });
+
+        // update the thread memory with the new summary
+        const newSummary = choices[0].message.content?.trim() || '';
+        if (newSummary) {
+            await supabase.from('thread_memories')
+                .update({
+                    summary: newSummary,
+                    last_summary_at: new Date().toISOString()
+                })
+                .eq('fk_thread_id', threadId);
+            logger.info(`Updated summary for thread ID: ${threadId}`);
+        }
+    } catch (error) {
+        logger.error('Error summarizing threads:', error);
+    }
+}

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { AuthorizationError } from "../middleware/errorHandler";
 import supabase from "../db/client";
+import * as Sentry from '@sentry/node';
 
 export default async function protect(req: Request, res: Response, next: NextFunction) {
     try {
@@ -19,6 +20,14 @@ export default async function protect(req: Request, res: Response, next: NextFun
         res.locals.userEmail = user.email;
         console.log(`Authenticated user: ${user.email} with ID: ${user.id}`);
         console.log(`User is going to access: ${req.originalUrl}`);
+
+        // Log the authentication event to Sentry
+        Sentry.addBreadcrumb({
+            category: 'auth',
+            message: `Authenticated user: ${user.email} with ID: ${user.id}`,
+            level: 'info',
+        });
+
         // continue to next middleware
         next();
     } catch (error) {

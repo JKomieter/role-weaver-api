@@ -49,3 +49,20 @@ export async function selectCharacter(characterId: string) {
         throw error;
     }
 }   
+
+export async function isModePro(modeId: string): Promise<boolean> {
+    try {
+        // Check if a mode is pro
+        const { data, error } = await supabase
+            .from('modes')
+            .select('is_pro')
+            .eq('id', modeId)
+            .single();
+        if (error) {
+            throw new QueryError('Error checking mode pro status', error);
+        }
+        return data.is_pro;
+    } catch (error) {
+        throw error;
+    }
+}

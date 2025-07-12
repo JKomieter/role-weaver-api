@@ -1,7 +1,9 @@
 import { NextFunction, Request, Response } from "express";
-import { insertMessage, insertThread, selectThread, selectThreadMessages, streamToOpenAI } from "../services/threadServices";
+import { insertMessages, insertThread, selectThread, selectThreadMessages, streamToOpenAI } from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
+import { getUserDailyQuota, isUserPro } from "../services/userServices";
+import { isModePro } from "../services/charactersServices";
 
 
 export async function getThread(req: Request, res: Response, next: NextFunction) {
@@ -59,6 +61,18 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         const { threadId } = req.params;
         const { content, modeId, characterId } = req.body;
 
+        const {
+            dailyQuotaLeft
+        } = await getUserDailyQuota(userId);
+
+        // if remaining quota is 0, return error
+        if (dailyQuotaLeft <= 0) {
+            res.status(402).json({
+                error: 'Daily quota exceeded'
+            });
+            return;
+        }
+
         // create a thread if it doesn't exist
         await insertThread({
             threadId,
@@ -83,7 +97,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
             characterId,
             status: 'pending' as MessageStatus,
         };
-        const [userMessageId, assistantMessageId] = await insertMessage([userMessage, assistantMessage]);
+        const [userMessageId, assistantMessageId] = await insertMessages([userMessage, assistantMessage]);
 
         res.status(200).json({
             message: 'Message sent successfully',
@@ -107,7 +121,17 @@ export async function send(req: Request, res: Response, next: NextFunction) {
 export async function changeMode(req: Request, res: Response, next: NextFunction) {
     try {
         const { threadId } = req.params;
-        const { modeId } = req.body;
+        const { modeId, characterId } = req.body;
+
+        // if mode is pro and user is not pro, return error
+        const isPro = await isUserPro(res.locals.userId);
+        const modePro = await isModePro(modeId);
+        if (modePro && !isPro) {
+            res.status(402).json({
+                error: 'Mode is pro and user is not pro'
+            });
+            return;
+        }
 
         // insert a system message to change the mode
         const systemMessage = {
@@ -115,9 +139,11 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
             role: 'system' as Role,
             threadId,
             userId: res.locals.userId,
-            characterId: null, // Assuming no character for system messages
-            status: 'pending' as MessageStatus
+            characterId, 
+            status: 'sent' as MessageStatus
         }
+
+        await insertMessages([systemMessage]);
 
         res.status(200).json({
             message: 'Mode updated successfully',

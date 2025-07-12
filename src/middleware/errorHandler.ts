@@ -1,13 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 import logger from '../config/logger';
 import envConfig from '../config/envConfig';
+import * as Sentry from '@sentry/node';
 
 // Custom error classes for different error types
 export class AppError extends Error {
   statusCode: number;
   isOperational: boolean;
   originalError?: any;
-  
+
   constructor(message: string, originalError?: any) {
     super(message);
     this.statusCode = 500; // Default to Internal Server Error
@@ -47,7 +48,7 @@ export class NotFoundError extends AppError {
 
 export class QueryError extends AppError {
   originalError?: any;
-  
+
   constructor(message: string, originalError?: any) {
     super(message, 400); // Bad Request for query errors
     this.originalError = originalError;
@@ -59,6 +60,15 @@ export class OpenAIError extends AppError {
   originalError?: any;
   constructor(message: string, originalError?: any) {
     super(message, 502); // Bad Gateway for OpenAI errors
+    this.originalError = originalError;
+    this.statusCode = 502; // Bad Gateway
+  }
+}
+
+export class RevenueCatError extends AppError {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
+    super(message, 502); // Bad Gateway for RevenueCat errors
     this.originalError = originalError;
     this.statusCode = 502; // Bad Gateway
   }
@@ -93,16 +103,19 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
 
   res.status(statusCode).json({
     success: false,
-    error: {
+    error: error.message,
+    ...(isDevEnvironment && {
       message: error.message,
       name: error.name,
-      ...(isDevEnvironment && {
-        stack: error.stack,
-        errorType: error.constructor?.name,
-        ...(dbErrorDetails && { dbError: dbErrorDetails }),
-      }),
-    }
+      stack: error.stack,
+      errorType: error.constructor?.name,
+      ...(dbErrorDetails && { dbError: dbErrorDetails }),
+    }),
+
   });
+
+  // If Sentry is configured, capture the error
+  Sentry.captureException(error);
 
   // Optionally handle non-operational errors in production
   if (!isAppError && !isDevEnvironment) {

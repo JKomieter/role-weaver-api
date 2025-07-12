@@ -5,12 +5,13 @@ import { getUserDailyQuota } from "../services/userServices";
 export async function dailyQuota(req: Request, res: Response, next: NextFunction) {
     try {
         const userId = res.locals.userId;
-        const { dailyQuota, remainingQuota } = await getUserDailyQuota(userId);
+        const { dailyQuota, dailyQuotaLeft } = await getUserDailyQuota(userId);
         res.status(200).json({
             dailyQuota,
-            remainingQuota
+            dailyQuotaLeft
         });
     } catch (error) {
         next(error);
     }
 }
+

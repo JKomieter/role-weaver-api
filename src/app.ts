@@ -1,12 +1,13 @@
 import express from 'express';
+import './sentry';
 import helmet from "helmet";
-import * as Sentry from "@sentry/node";
 import morgan from "morgan";
 import router from './routes';
 import redisRateLimiter from './middleware/rateLimiter';
 import errorHandler from './middleware/errorHandler';
 import logger from './config/logger';
-import cors from 'cors';
+import * as Sentry from "@sentry/node";
+
 
 const app = express();
 
