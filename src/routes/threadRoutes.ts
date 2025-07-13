@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getThread, send, threadChatStream } from "../controllers/threadController";
+import { deleteMessage, getThread, send, threadChatStream } from "../controllers/threadController";
 import { body, param, query } from "express-validator";
 import protect from "../config/auth";
 
@@ -24,5 +24,12 @@ threadRouter.post(
 );
 
 threadRouter.get("/:id", param('id').isUUID(), getThread);
+
+threadRouter.delete(
+    '/chat/messages/:messageId',
+    param('messageId').isUUID(),
+    body('threadId').isUUID(),
+    deleteMessage
+)
 
 export default threadRouter;

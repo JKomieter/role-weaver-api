@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from "express";
-import { insertMessages, insertThread, selectThread, selectThreadMessages, streamToOpenAI } from "../services/threadServices";
+import { canSend, insertMessages, insertThread, selectThread, selectThreadMessages, softDeleteMessage, streamToOpenAI } from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
-import { getUserDailyQuota, isUserPro } from "../services/userServices";
+import { isUserPro } from "../services/userServices";
 import { isModePro } from "../services/charactersServices";
 
 
@@ -59,18 +59,14 @@ export async function send(req: Request, res: Response, next: NextFunction) {
     try {
         const userId = res.locals.userId;
         const { threadId } = req.params;
-        const { content, modeId, characterId } = req.body;
-
-        const {
-            dailyQuotaLeft
-        } = await getUserDailyQuota(userId);
-
-        // if remaining quota is 0, return error
-        if (dailyQuotaLeft <= 0) {
-            res.status(402).json({
+        const { message, modeId, characterId } = req.body;
+        
+        // check if user has sending rights
+        const canUserSend = await canSend(userId)
+        if (!canUserSend) {
+            return res.status(403).json({
                 error: 'Daily quota exceeded'
             });
-            return;
         }
 
         // create a thread if it doesn't exist
@@ -81,7 +77,8 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         });
         // add user message to a thread messages
         const userMessage = {
-            content,
+            id: message.id,
+            content: message.content,
             role: 'user' as Role,
             threadId,
             userId,
@@ -105,7 +102,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         });
 
         await streamToOpenAI({
-            content,
+            content: message.content,
             threadId,
             userMessageId,
             assistantMessageId,
@@ -149,6 +146,25 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
             message: 'Mode updated successfully',
             threadId,
             modeId
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function deleteMessage(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { messageId } = req.params;
+        const { threadId } = req.body;
+
+        await softDeleteMessage({
+            messageId,
+            threadId,
+        });
+        res.status(200).json({
+            message: 'Message deleted successfully',
+            threadId,
+            messageId
         });
     } catch (error) {
         next(error);

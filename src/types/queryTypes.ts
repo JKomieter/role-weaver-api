@@ -1,4 +1,4 @@
-export type MessageStatus = 'pending' | 'error' | 'typing' | 'completed' | 'thinking';
+export type MessageStatus = 'pending' | 'error' | 'typing' | 'completed' | 'thinking' | 'deleted';
 
 export type Role = 'user' | 'assistant' | 'system';
 
@@ -12,6 +12,7 @@ export interface Message {
     role: Role;
     token_cost: number | null;
     status: MessageStatus;
+    deleted_at?: string | null;
 }
 
 export interface Thread {

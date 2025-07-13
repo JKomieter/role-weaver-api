@@ -29,6 +29,7 @@ export async function selectThreadMessages(thread: Thread | null, page: number):
             .select('*')
             .eq('fk_thread_id', thread.id)
             .in('status', ['pending', 'completed', 'error'])
+            .eq('deleted_at', null)
             .range(page * 30, (page + 1) * 30 - 1) // assuming 10 messages per page
             .order('created_at', { ascending: true });
         if (error && error.code !== 'PGRST116') {
@@ -53,6 +54,29 @@ export async function selectThread(threadId: string): Promise<Thread | null> {
         }
         logger.info(`Fetched thread with ID: ${threadId}`);
         return data;
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function softDeleteMessage({
+    messageId,
+    threadId
+}: {
+    messageId: string,
+    threadId: string
+}) {
+    try {
+        const { error } = await supabase
+            .from('messages')
+            .update({ deleted_at: new Date().toISOString() })
+            .eq('id', messageId)
+            .eq('fk_thread_id', threadId);
+
+        if (error) {
+            throw new QueryError('Error soft deleting message', error);
+        }
+        logger.info(`Soft deleted message with ID: ${messageId} from thread ID: ${threadId}`);
     } catch (error) {
         throw error
     }
@@ -97,6 +121,7 @@ export async function insertThread({
 
 export async function insertMessages(
     messages: {
+        id?: string, 
         content: string,
         role: Role,
         threadId: string,
@@ -109,6 +134,7 @@ export async function insertMessages(
         const { data, error } = await supabase
             .from('messages')
             .insert(messages.map(message => ({
+                id: message.id || undefined, 
                 content: message.content,
                 role: message.role,
                 fk_thread_id: message.threadId,
@@ -240,6 +266,7 @@ async function getMemoryContext({
             .from('messages')
             .select('role, content')
             .eq('fk_thread_id', threadId)
+            .eq('deleted_at', null)
             .in('status', ['pending', 'completed', 'error'])
             .order('created_at', { ascending: false })
             .limit(16); // last 8 user+assistant pairs
@@ -565,5 +592,18 @@ async function maybeSummarize(threadId: string) {
         }
     } catch (error) {
         logger.error('Error summarizing threads:', error);
+    }
+}
+
+export async function canSend(userId: string) {
+    try {
+        const { data, error } = await supabase.rpc('can_user_send', { p_user: userId });
+        if (error && error.code !== 'PGRST116') {
+            logger.error(`Error checking if user can send: ${error.message}`);
+            throw new QueryError(`Error checking if user can send ${JSON.stringify(error)}`, error);
+        }
+        return data
+    } catch (error) {
+        throw error;
     }
 }
