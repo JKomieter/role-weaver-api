@@ -94,7 +94,7 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
         } = event;
         
         logger.info(
-            `Received RevenueCat webhook event: ${event}`
+            `Received RevenueCat webhook event: ${JSON.stringify(event)}`
         )
 
         switch (event_type) {
