@@ -1,6 +1,8 @@
 import app from './app';
 import envConfig from './config/envConfig';
 
-app.listen(envConfig.port, () => {
+const port = Number(process.env.PORT)
+
+app.listen(port, () => {
     console.log(`Server running on port ${envConfig.port}`);
 });
