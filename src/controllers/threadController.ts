@@ -137,7 +137,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
             threadId,
             userId: res.locals.userId,
             characterId, 
-            status: 'sent' as MessageStatus
+            status: 'completed' as MessageStatus
         }
 
         await insertMessages([systemMessage]);
