@@ -21,6 +21,9 @@ app.use(helmet());
 // }));
 app.use(redisRateLimiter);
 app.use(router);
+app.get('/health', (req, res) => {  
+    res.status(200).json({ status: 'OK' });
+});
 app.use(errorHandler);
 
 
