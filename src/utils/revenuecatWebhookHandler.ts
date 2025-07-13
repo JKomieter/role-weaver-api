@@ -93,14 +93,9 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
             period_type
         } = event;
         
-        logger.info("Received RevenueCat webhook event:", {
-            event_type,
-            app_user_id,
-            product_id,
-            purchased_at_ms,
-            expiration_at_ms,
-            period_type
-        });
+        logger.info(
+            `Received RevenueCat webhook event: ${event}`
+        )
 
         switch (event_type) {
             case "INITIAL_PURCHASE":
