@@ -1,3 +1,4 @@
 import OpenAI from "openai";
-export const openai = new OpenAI();
+import envConfig from "./envConfig";
+export const openai = new OpenAI({ apiKey: envConfig.openaiKey });
 

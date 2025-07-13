@@ -12,3 +12,6 @@ coverage
 
 .env
 src/script.ts
+
+Dockerfile
+.dockerignore

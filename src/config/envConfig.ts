@@ -10,7 +10,7 @@ interface Config {
   pineconeApiKey: string;
   pineconeIndexName: string;
   pineconeHost: string; 
-  geminiApiKey: string
+  openaiKey: string
 }
 
 const envConfig: Config = {
@@ -21,7 +21,7 @@ const envConfig: Config = {
   pineconeApiKey: process.env.PINECONE_API_KEY || 'pinecone-api-key-placeholder',
   pineconeIndexName: process.env.PINECONE_INDEX_NAME || 'index-name-placeholder',
   pineconeHost: process.env.PINECONE_HOST || 'pinecone-host-placeholder',
-  geminiApiKey: process.env.GEMINI_API_KEY || 'gemini-api-key-placeholder'
+  openaiKey: process.env.OPENAI_API_KEY || 'openai-api-key-placeholder'
 };
 
 export default envConfig;
