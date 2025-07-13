@@ -11,14 +11,21 @@ async function createChatBoostPack({
     purchaseAtMs: number,
 }) {
     try {
-        await supabase.from('boosts')
+        logger.info(`Creating chat boost pack for user ${userId} with purchase at ${purchaseAtMs}`);
+        const {data, error} = await supabase.from('boosts')
             .insert({
                 fk_user_id: userId,
                 purchased_at: new Date(purchaseAtMs),
             })
+            .select('id')
+            .single();
 
+        if (error) {
+            throw error;
+        }
+        logger.info(`Chat boost pack created for user ${userId} with ID ${data.id}`);
     } catch (error) {
-        throw error;
+        logger.error(`Error in webhook handler: ${JSON.stringify(error)}`);
     }
 }
 
@@ -42,7 +49,7 @@ async function createRevenueEntitlement({
                 expires_at: new Date(expirationAtMs),
             });
     } catch (error) {
-        throw error;
+       logger.error(`Error in createRevenueEntitlement: ${JSON.stringify(error)}`);
     }
 }
 
@@ -60,7 +67,7 @@ async function activateProStatus({
             })
             .eq('id', userId);
     } catch (error) {
-        throw error;
+        logger.error(`Error in activateProStatus: ${JSON.stringify(error)}`);
     }
 }
 
@@ -76,7 +83,7 @@ async function cancelProStatus({
             })
             .eq('id', userId);
     } catch (error) {
-        throw error;
+        logger.error(`Error in cancelProStatus: ${JSON.stringify(error)}`);
     }
 }
 
@@ -124,10 +131,6 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
                 })
                 break;
             case "NON_RENEWING_PURCHASE":
-                await activateProStatus({
-                    userId: app_user_id,
-                    expirationAtMs: expiration_at_ms,
-                });
                 await createChatBoostPack({
                     userId: app_user_id,
                     purchaseAtMs: purchased_at_ms,
@@ -164,6 +167,6 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
         }
 
     } catch (error) {
-        logger.error("Error in webhook handler:", error);
+        logger.error(`Error in webhook handler: ${JSON.stringify(error)}`);
     }
 }
