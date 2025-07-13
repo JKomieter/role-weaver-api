@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { deleteMessage, getThread, send, threadChatStream } from "../controllers/threadController";
+import { changeMode, deleteMessage, getThread, send, threadChatStream } from "../controllers/threadController";
 import { body, param, query } from "express-validator";
 import protect from "../config/auth";
 
@@ -30,6 +30,14 @@ threadRouter.delete(
     param('messageId').isUUID(),
     body('threadId').isUUID(),
     deleteMessage
+)
+
+threadRouter.post(
+    '/chat/change-mode/:threadId',
+    body('modeId').isUUID(),
+    body('characterId').isUUID(),
+    param('threadId').isUUID(),
+    changeMode
 )
 
 export default threadRouter;

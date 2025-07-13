@@ -243,6 +243,7 @@ async function getPersonaPromptAndModePromptModifier({
             .from('modes')
             .select('prompt_modifier')
             .eq('id', modeId)
+            .eq('fk_character_id', characterId)
             .single();
         if (modeError) {
             throw new QueryError('Error fetching mode prompt modifier', modeError);
