@@ -7,7 +7,7 @@
     "test": "jest --detectOpenHandles --timeout=5000",
     "test:watch": "jest --watch",
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "dev": "nodemon --watch 'src/**/*.ts' --exec 'ts-node' src/server.ts",
     "lint": "eslint 'src/**/*.ts'",
     "rw": "ts-node src/script.ts"
