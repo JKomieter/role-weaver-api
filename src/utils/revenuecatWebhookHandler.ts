@@ -90,7 +90,7 @@ async function cancelProStatus({
 // TODO: send email about webhook event
 export default async function revenuecatWebhookHandler(req: Request, res: Response, next: NextFunction) {
     try {
-        const event = req.body;
+        const { event } = req.body; 
         const {
             product_id,
             app_user_id,
