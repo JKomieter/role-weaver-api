@@ -14,18 +14,12 @@ const app = express();
 app.use(express.json());
 app.use(morgan('combined', { stream: { write: message => logger.info(message.trim()) } }));
 app.use(helmet());
-// app.use(cors({
-//     origin: process.env.CORS_ORIGIN || '*', // Allow all origins by default
-//     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-//     credentials: true,
-// }));
 app.use(redisRateLimiter);
 app.use(router);
 app.get('/health', (req, res) => {  
     res.status(200).json({ status: 'OK' });
 });
 app.use(errorHandler);
-
 
 Sentry.setupExpressErrorHandler(app);
 

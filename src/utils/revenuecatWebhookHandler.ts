@@ -93,13 +93,14 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
             period_type
         } = event;
         
-        // otherwise it's a revenue entitlement
-        await createRevenueEntitlement({
-            userId: app_user_id,
-            productId: product_id,
-            purchaseAtMs: purchased_at_ms,
-            expirationAtMs: expiration_at_ms,
-        })
+        logger.info("Received RevenueCat webhook event:", {
+            event_type,
+            app_user_id,
+            product_id,
+            purchased_at_ms,
+            expiration_at_ms,
+            period_type
+        });
 
         switch (event_type) {
             case "INITIAL_PURCHASE":
@@ -107,6 +108,12 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
                     userId: app_user_id,
                     expirationAtMs: expiration_at_ms,
                 });
+                await createRevenueEntitlement({
+                    userId: app_user_id,
+                    productId: product_id,
+                    purchaseAtMs: purchased_at_ms,
+                    expirationAtMs: expiration_at_ms,
+                })
                 
                 break;
             case "RENEWAL":
@@ -114,9 +121,18 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
                     userId: app_user_id,
                     expirationAtMs: expiration_at_ms,
                 });
-                
+                await createRevenueEntitlement({
+                    userId: app_user_id,
+                    productId: product_id,
+                    purchaseAtMs: purchased_at_ms,
+                    expirationAtMs: expiration_at_ms,
+                })
                 break;
             case "NON_RENEWING_PURCHASE":
+                await activateProStatus({
+                    userId: app_user_id,
+                    expirationAtMs: expiration_at_ms,
+                });
                 await createChatBoostPack({
                     userId: app_user_id,
                     purchaseAtMs: purchased_at_ms,
@@ -126,6 +142,7 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
                 await cancelProStatus({
                     userId: app_user_id,
                 });
+                
                 break;
             case "EXPIRATION":
                 // if it's a pro subscription, cancel it
@@ -140,6 +157,12 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
                     userId: app_user_id,
                     expirationAtMs: expiration_at_ms,
                 });
+                await createRevenueEntitlement({
+                    userId: app_user_id,
+                    productId: product_id,
+                    purchaseAtMs: purchased_at_ms,
+                    expirationAtMs: expiration_at_ms,
+                })
                 break;
             default:
                 break;
