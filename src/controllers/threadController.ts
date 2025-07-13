@@ -156,7 +156,7 @@ export async function deleteMessage(req: Request, res: Response, next: NextFunct
     try {
         const { messageId } = req.params;
         const { threadId } = req.body;
-
+        
         await softDeleteMessage({
             messageId,
             threadId,

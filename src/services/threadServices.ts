@@ -3,10 +3,11 @@ import logger from "../config/logger";
 import { openai } from "../config/openai";
 import { initializePinecone } from "../config/pinecone";
 import supabase from "../db/client";
-import { OpenAIError, QueryError } from "../middleware/errorHandler";
+import { OpenAIError, PineconeError, QueryError } from "../middleware/errorHandler";
 import { Category, Message, MessageStatus, Role, Thread } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
 import envConfig from "../config/envConfig";
+import { v4 as uuidv4 } from 'uuid';
 
 const CAT_WEIGHT: Record<Category, number> = {
     persona_detail: 1.00,
@@ -29,7 +30,7 @@ export async function selectThreadMessages(thread: Thread | null, page: number):
             .select('*')
             .eq('fk_thread_id', thread.id)
             .in('status', ['pending', 'completed', 'error'])
-            .eq('deleted_at', null)
+            .is('deleted_at', null)
             .range(page * 30, (page + 1) * 30 - 1) // assuming 10 messages per page
             .order('created_at', { ascending: true });
         if (error && error.code !== 'PGRST116') {
@@ -133,16 +134,18 @@ export async function insertMessages(
     try {
         const { data, error } = await supabase
             .from('messages')
-            .insert(messages.map(message => ({
-                id: message.id || undefined, 
-                content: message.content,
-                role: message.role,
-                fk_thread_id: message.threadId,
-                fk_user_id: message.userId,
-                fk_character_id: message.characterId,
-                status: message.status || 'pending'
-            })))
-            .select('id')
+            .insert(messages.map(message => {
+                return {
+                    id: message?.id || uuidv4(), 
+                    content: message.content,
+                    role: message.role,
+                    fk_thread_id: message.threadId,
+                    fk_user_id: message.userId,
+                    fk_character_id: message.characterId,
+                    status: message.status || 'pending'
+                };
+            }))
+            .select('id');
 
         if (error) {
             console.error(JSON.stringify(error));
@@ -213,7 +216,7 @@ export async function getPinconeContext({
         const prompt = ranked.join('\n\n');
         return prompt
     } catch (error) {
-        throw error
+        throw new PineconeError(`Error fetching Pinecone context for character ${characterId}`, error);
     }
 }
 
@@ -266,7 +269,7 @@ async function getMemoryContext({
             .from('messages')
             .select('role, content')
             .eq('fk_thread_id', threadId)
-            .eq('deleted_at', null)
+            .is('deleted_at', null)
             .in('status', ['pending', 'completed', 'error'])
             .order('created_at', { ascending: false })
             .limit(16); // last 8 user+assistant pairs
@@ -334,7 +337,7 @@ export async function buildPrompt({
 
         return prompt;
     } catch (error) {
-        throw error;
+        throw error
     }
 }
 
@@ -417,7 +420,7 @@ export async function streamToOpenAI({
                 ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
             }
         });
-        throw new OpenAIError('Error building prompt', error);
+        throw error
     }
 
     // Call OpenAI API to get the response stream

@@ -74,6 +74,15 @@ export class RevenueCatError extends AppError {
   }
 }
 
+export class PineconeError extends AppError {
+  originalError?: any;
+  constructor(message: string, originalError?: any) {
+    super(message, 502); // Bad Gateway for Pinecone errors
+    this.originalError = originalError;
+    this.statusCode = 502; // Bad Gateway
+  }
+}
+
 export default function errorHandler(error: any, req: Request, res: Response, next: NextFunction) {
   const isAppError = error instanceof AppError;
   const statusCode = isAppError ? error.statusCode : 500;
