@@ -1,17 +1,23 @@
 import { NextFunction, Request, Response } from "express";
-import { canSend, insertMessages, insertThread, selectThread, selectThreadMessages, softDeleteMessage, streamToOpenAI } from "../services/threadServices";
+import { canSend, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteThread, streamToOpenAI } from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
 import { isUserPro } from "../services/userServices";
 import { isModePro } from "../services/charactersServices";
+import supabase from "../db/client";
+import logger from "../config/logger";
 
 
 export async function getThread(req: Request, res: Response, next: NextFunction) {
     try {
         const { id } = req.params;
+        const userId = res.locals.userId;
         const page = parseInt(req.query.page as string) || 0;
-        const thread = await selectThread(id);
-        const messages = await selectThreadMessages(thread, page);
+        const thread = await selectThread({
+            threadId: id,
+            userId
+        });
+        const messages = await selectThreadMessages({ thread, page });
         res.status(200).json({
             thread,
             messages
@@ -60,7 +66,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         const userId = res.locals.userId;
         const { threadId } = req.params;
         const { message, modeId, characterId } = req.body;
-        
+
         // check if user has sending rights
         const canUserSend = await canSend(userId)
         if (!canUserSend) {
@@ -83,7 +89,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
             threadId,
             userId,
             characterId,
-            status: 'pending' as MessageStatus 
+            status: 'pending' as MessageStatus
         };
 
         const assistantMessage = {
@@ -136,7 +142,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
             role: 'system' as Role,
             threadId,
             userId: res.locals.userId,
-            characterId, 
+            characterId,
             status: 'completed' as MessageStatus
         }
 
@@ -156,7 +162,7 @@ export async function deleteMessage(req: Request, res: Response, next: NextFunct
     try {
         const { messageId } = req.params;
         const { threadId } = req.body;
-        
+
         await softDeleteMessage({
             messageId,
             threadId,
@@ -165,6 +171,96 @@ export async function deleteMessage(req: Request, res: Response, next: NextFunct
             message: 'Message deleted successfully',
             threadId,
             messageId
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function reportIssue(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { threadId } = req.params;
+        const { category, deviceInfo, comment, messageId } = req.body;
+        const userId = res.locals.userId;
+
+        await supabase.from("reports")
+            .insert({
+                fk_thread_id: threadId,
+                fk_user_id: userId,
+                category,
+                device_info: deviceInfo,
+                comment,
+                fk_message_id: messageId
+            })
+
+        logger.info(`Issue reported by user ${userId} for thread ${threadId}: ${category}, ${deviceInfo}, ${comment}, messageId: ${messageId}`);
+        res.status(200).json({
+            message: 'Issue reported successfully',
+            threadId
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function clearConversation(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { threadId } = req.params;
+        const userId = res.locals.userId;
+
+        // Clear the conversation by soft deleting all messages in the thread
+        await softClearConversation({
+            threadId,
+            userId
+        });
+
+        // reset thread summary
+        await resetThreadMemory({threadId})
+        res.status(200).json({
+            message: 'Conversation cleared successfully',
+            threadId
+        });
+
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function deleteThread(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { threadId } = req.params;
+        const userId = res.locals.userId;
+
+        // Soft delete the thread
+        await softDeleteThread({
+            threadId,
+            userId
+        });
+
+        res.status(200).json({
+            message: 'Thread deleted successfully',
+            threadId
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getThreads(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+        const page = parseInt(req.query.page as string) || 0;
+        const characterId = (req.query.characterId as string) || undefined;
+        const searchText = (req.query.searchText as string) || undefined;
+
+        const threads = await selectThreads({
+            userId,
+            page,
+            characterId,
+            searchText
+        });
+        res.status(200).json({
+            threads
         });
     } catch (error) {
         next(error);

@@ -5,9 +5,9 @@ import protect from "../config/auth";
 
 const charactersRouter = Router();
 
-charactersRouter.use(protect)
-
 charactersRouter.get('/', getCharacters);
+
+charactersRouter.use(protect)
 
 charactersRouter.get('/:id', param('id').isUUID(), getCharacter);
 

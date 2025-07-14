@@ -97,7 +97,7 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
   } : null;
 
   // Log error details
-  logger.error(`Error occurred: ${error.message}`, {
+  logger.error(`Error occurred: ${JSON.stringify(error, null, 2)}`, {
     name: error.name,
     stack: error.stack,
     requestId: req.headers['x-request-id'],

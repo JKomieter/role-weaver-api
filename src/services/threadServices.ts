@@ -19,20 +19,35 @@ const CAT_WEIGHT: Record<Category, number> = {
     appearance: 0.20,
 };
 
-export async function selectThreadMessages(thread: Thread | null, page: number): Promise<Message[]> {
+export async function selectThreadMessages({
+    thread,
+    page,
+    batch = 30, // default batch size
+    all
+}: {
+    thread: Thread | null,
+    page: number,
+    batch?: number,
+    all?: boolean
+}): Promise<Message[]> {
     if (!thread) {
         logger.info("Thread is null, returning empty message list");
         return [];
     }
     try {
-        const { data, error } = await supabase
+        let query = supabase
             .from('messages')
             .select('*')
             .eq('fk_thread_id', thread.id)
             .in('status', ['pending', 'completed', 'error'])
             .is('deleted_at', null)
-            .range(page * 30, (page + 1) * 30 - 1) // assuming 10 messages per page
             .order('created_at', { ascending: true });
+
+        if (!all) {
+            query = query.range(page * batch, (page + 1) * batch - 1); // paginate if not all
+        }
+
+        const { data, error } = await query;
         if (error && error.code !== 'PGRST116') {
             throw new QueryError('Thread messages cannot be found', error);
         }
@@ -43,12 +58,20 @@ export async function selectThreadMessages(thread: Thread | null, page: number):
     }
 }
 
-export async function selectThread(threadId: string): Promise<Thread | null> {
+export async function selectThread({
+    threadId,
+    userId
+}: {
+    threadId: string,
+    userId: string
+}): Promise<Thread | null> {
     try {
         const { data, error } = await supabase
             .from('threads')
             .select('*')
             .eq('id', threadId)
+            .eq('fk_user_id', userId)
+            .is('deleted_at', null)
             .single();
         if (error && error.code !== 'PGRST116') {
             throw new QueryError('Thread cannot be found', error);
@@ -86,15 +109,18 @@ export async function softDeleteMessage({
 export async function insertThread({
     threadId,
     characterId = null,
-    userId = null
+    userId
 }: {
     threadId: string,
     characterId: string | null,
-    userId: string | null,
+    userId: string,
 }) {
     try {
         // check if the thread already exists
-        const existingThread = await selectThread(threadId);
+        const existingThread = await selectThread({
+            threadId,
+            userId
+        });
         if (existingThread) {
             logger.info(`Thread with ID ${threadId} already exists, skipping insert`);
             return;
@@ -122,7 +148,7 @@ export async function insertThread({
 
 export async function insertMessages(
     messages: {
-        id?: string, 
+        id?: string,
         content: string,
         role: Role,
         threadId: string,
@@ -136,7 +162,7 @@ export async function insertMessages(
             .from('messages')
             .insert(messages.map(message => {
                 return {
-                    id: message?.id || uuidv4(), 
+                    id: message?.id || uuidv4(),
                     content: message.content,
                     role: message.role,
                     fk_thread_id: message.threadId,
@@ -382,12 +408,15 @@ export async function streamToOpenAI({
     threadId: string,
     userMessageId: string,
     assistantMessageId: string,
-    userId: string | null,
+    userId: string,
     characterId: string,
     modeId: string
 }) {
     // Check if the thread exists
-    const thread = await selectThread(threadId);
+    const thread = await selectThread({
+        threadId,
+        userId
+    });
     if (!thread) {
         broadcastToClients({
             threadId,
@@ -497,6 +526,8 @@ export async function streamToOpenAI({
 
     // Call summarization
     await maybeSummarize(threadId)
+    // Call title generation
+    await generateConversationTitle(threadId);
 }
 
 
@@ -541,6 +572,69 @@ function buildSummarizationPrompt(messages: Array<{ role: Role, content: string 
     retains important names, goals, and constraints.  Omit small talk.  
     Return ONLY the revised summary text.`
     )
+}
+
+async function generateConversationTitle(threadId: string) {
+    try {
+        // check if thread already has a title
+        const { data: thread, error: threadError } = await supabase
+            .from('threads')
+            .select('title')
+            .eq('id', threadId)
+            .single();
+        if (threadError && threadError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching thread for title generation', threadError);
+        }
+        if (thread?.title) {
+            logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
+            return;
+        }
+
+        // fetch 5 user+assistant messages excluding the system message
+        const { data: messages, error: messagesError } = await supabase
+            .from('messages')
+            .select('role, content')
+            .eq('fk_thread_id', threadId)
+            .in('role', ['user', 'assistant'])
+            .is('deleted_at', null)
+            .order('created_at', { ascending: true })
+            .limit(5);
+
+        if (messagesError && messagesError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching messages for title generation', messagesError);
+        }
+        // if messages are not >= 5, return
+        if (!messages || messages.length < 5) {
+            logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
+            return;
+        }
+        // build the prompt for title generation
+        const prompt = `You are a title generator for a chat thread.
+            Here are the last 5 messages in the conversation:
+            ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
+            Generate a concise and descriptive title for this conversation in 5 words or less.
+            Return ONLY the title text.`;
+        const { choices } = await openai.chat.completions.create({
+            model: 'pt-3.5-turbo-0125',
+            messages: [{ role: 'system', content: 'You are a title generator.' }, { role: 'user', content: prompt.trim() }],
+            max_completion_tokens: 20,
+            temperature: 0.3,
+        });
+        const title = choices[0].message.content?.trim() || '';
+        if (title) {
+            // update the thread with the generated title
+            const { error: updateError } = await supabase
+                .from('threads')
+                .update({ title })
+                .eq('id', threadId);
+            if (updateError) {
+                throw new QueryError('Error updating thread title', updateError);
+            }
+            logger.info(`Generated and updated title for thread ID: ${threadId} - Title: ${title}`);
+        }
+    } catch (error) {
+        logger.error(JSON.stringify(error));
+    }
 }
 
 async function maybeSummarize(threadId: string) {
@@ -599,6 +693,25 @@ async function maybeSummarize(threadId: string) {
     }
 }
 
+export async function resetThreadMemory({
+    threadId
+}: {
+    threadId: string
+}) {
+    try {
+        // Reset the thread memory by deleting the existing summary
+        await supabase
+            .from('thread_memories')
+            .update({
+                summary: null,
+            })
+            .eq('fk_thread_id', threadId);
+        logger.info(`Reset memory for thread ID: ${threadId}`);
+    } catch (error) {
+        throw error;
+    }
+}
+
 export async function canSend(userId: string) {
     try {
         const { data, error } = await supabase.rpc('can_user_send', { p_user: userId });
@@ -609,5 +722,106 @@ export async function canSend(userId: string) {
         return data
     } catch (error) {
         throw error;
+    }
+}
+
+export async function softClearConversation({
+    threadId,
+    userId
+}: {
+    threadId: string,
+    userId: string
+}) {
+    try {
+        // Soft delete all messages in the thread
+        await supabase.from('messages')
+            .update({
+                status: 'deleted' as MessageStatus,
+                deleted_at: new Date()
+            })
+            .eq('thread_id', threadId)
+            .eq('fk_user_id', userId);
+
+        logger.info(`Soft deleted conversation with ID: ${threadId} for user ID: ${userId}`);
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function softDeleteThread({
+    threadId,
+    userId
+}: {
+    threadId: string,
+    userId: string
+}) {
+    try {
+        // Soft delete the thread
+        await supabase.from('threads')
+            .update({
+                deleted_at: new Date()
+            })
+            .eq('id', threadId)
+            .eq('fk_user_id', userId);
+
+        logger.info(`Soft deleted thread with ID: ${threadId} for user ID: ${userId}`);
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function selectThreads({
+    page,
+    userId,
+    characterId,
+    searchText,
+    batch = 25
+}: {
+    page: number,
+    userId: string,
+    characterId: string | undefined,
+    searchText: string | undefined,
+    batch?: number
+}) {
+    try {
+        let query = supabase
+            .from('threads')
+            .select(`
+                    id,
+                    title,
+                    updated_at,
+                    fk_character_id,
+                    character:characters (
+                        id,
+                        name,
+                        avatar_url
+                    ),
+                    last_snippet:messages!threads_fk_character_id_fkey(content)
+                `)
+            .eq('fk_user_id', userId)
+            .is('deleted_at', null)
+            .order('created_at', { ascending: false });
+
+        // If characterId is provided, filter by characterId
+        if (characterId) {
+            query = query.eq('fk_character_id', characterId);
+        }
+
+        // If searchText is provided, filter by title or description
+        if (searchText) {
+            query = query.ilike('title', `%${searchText}%`)
+        }
+
+        // Paginate results
+        query = query.range(page * batch, (page + 1) * batch - 1);
+
+        const { data, error } = await query;
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Threads cannot be found', error);
+        }
+        logger.info(`Fetched ${data?.length || 0} threads for user ID: ${userId}`);
+        return data || [];
+    } catch (error) {
+        throw error
     }
 }

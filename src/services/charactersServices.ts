@@ -8,7 +8,15 @@ export async function selectAllCharacters() {
         const {data, error} = await supabase
             .from('characters')
             .select(`
-                *,
+                id,
+                title,
+                first_name,
+                last_name,
+                description,
+                image_url,
+                is_pro,
+                accent_color,
+                tagline,
                 modes (
                     id,
                     name,

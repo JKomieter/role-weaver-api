@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { changeMode, deleteMessage, getThread, send, threadChatStream } from "../controllers/threadController";
+import { changeMode, clearConversation, deleteMessage, deleteThread, getThread, getThreads, reportIssue, send, threadChatStream } from "../controllers/threadController";
 import { body, param, query } from "express-validator";
 import protect from "../config/auth";
 
@@ -14,6 +14,12 @@ threadRouter.get(
 
 threadRouter.use(protect);
 
+threadRouter.get(
+    '/',
+    query('page').optional().isInt({ min: 0 }),
+    getThreads
+);
+
 threadRouter.post(
     "/chat/send/:threadId", 
     param('threadId').isUUID(), 
@@ -23,7 +29,11 @@ threadRouter.post(
     send
 );
 
-threadRouter.get("/:id", param('id').isUUID(), getThread);
+threadRouter.get(
+    "/:id", 
+    param('id').isUUID(), 
+    getThread
+);
 
 threadRouter.delete(
     '/chat/messages/:messageId',
@@ -39,5 +49,25 @@ threadRouter.post(
     param('threadId').isUUID(),
     changeMode
 )
+
+threadRouter.post(
+    '/chat/report/::threadId',
+    param('threadId').isUUID(),
+    body('category'),
+    reportIssue
+);
+
+threadRouter.delete(
+    '/chat/clear/:threadId',
+    param('threadId').isUUID(),
+    clearConversation
+)
+
+threadRouter.delete(
+    '/:threadId',
+    param('threadId').isUUID(),
+    deleteThread
+)
+
 
 export default threadRouter;
