@@ -51,7 +51,7 @@ threadRouter.post(
 )
 
 threadRouter.post(
-    '/chat/report/::threadId',
+    '/chat/report/:threadId',
     param('threadId').isUUID(),
     body('category'),
     reportIssue
