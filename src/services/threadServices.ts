@@ -41,7 +41,7 @@ export async function selectThreadMessages({
             .eq('fk_thread_id', thread.id)
             .in('status', ['pending', 'completed', 'error'])
             .is('deleted_at', null)
-            .order('created_at', { ascending: true });
+            .order('created_at', { ascending: false });
 
         if (!all) {
             query = query.range(page * batch, (page + 1) * batch - 1); // paginate if not all
@@ -186,29 +186,21 @@ export async function insertMessages(
     }[]
 ) {
     try {
-        const { data, error } = await supabase
-            .from('messages')
-            .insert(messages.map(message => {
-                return {
-                    id: message?.id || uuidv4(),
-                    content: message.content,
-                    role: message.role,
-                    fk_thread_id: message.threadId,
-                    fk_user_id: message.userId,
-                    fk_character_id: message.characterId,
-                    status: message.status || 'pending'
-                };
-            }))
-            .select('id');
-
-        if (error) {
-            console.error(JSON.stringify(error));
-            throw new QueryError('Error inserting messages', error);
-        }
-
-        logger.info(`Inserted ${data.length} messages into the database`);
-        // Return the IDs of the inserted messages
-        return data.map(msg => msg.id);
+        const now = Date.now();
+        const prepared = messages.map((msg, i) => ({
+            id: msg.id || uuidv4(),
+            content: msg.content,
+            role: msg.role,
+            fk_thread_id: msg.threadId,
+            fk_user_id: msg.userId,
+            fk_character_id: msg.characterId,
+            status: msg.status || 'pending',
+            created_at: new Date(now + i).toISOString() // adds 1ms per message
+        }));
+        const { data, error } = await supabase.from('messages').insert(prepared).select('id');
+        if (error) throw new QueryError('Error inserting messages', error);
+        logger.info(`Inserted ${data?.length || 0} messages into the database`);
+        return data?.map(d => d.id) || [];
     } catch (error) {
         throw error
     }
