@@ -108,12 +108,14 @@ export async function softDeleteMessage({
 
 export async function insertThread({
     threadId,
-    characterId = null,
-    userId
+    characterId,
+    userId,
+    modeId
 }: {
     threadId: string,
-    characterId: string | null,
+    characterId: string,
     userId: string,
+    modeId: string
 }) {
     try {
         // check if the thread already exists
@@ -132,6 +134,7 @@ export async function insertThread({
                 id: threadId,
                 fk_character_id: characterId,
                 fk_user_id: userId,
+                fk_mode_id: modeId,
             })
             .select('id')
             .single();
@@ -141,6 +144,31 @@ export async function insertThread({
         }
 
         logger.info(`Inserted new thread with ID`);
+    } catch (error) {
+        throw error
+    }
+}
+
+export async function updateThreadMode({
+    threadId,
+    modeId,
+}: {
+    threadId: string,
+    modeId: string,
+}) {
+    try {
+        const { error } = await supabase
+            .from('threads')
+            .update({
+                fk_mode_id: modeId,
+            })
+            .eq('id', threadId);
+
+        if (error) {
+            throw new QueryError('Error updating thread mode', error);
+        }
+
+        logger.info(`Updated thread mode for thread ID: ${threadId} to mode ID: ${modeId}`);
     } catch (error) {
         throw error
     }
@@ -748,23 +776,44 @@ export async function softClearConversation({
     }
 }
 
-export async function softDeleteThread({
-    threadId,
+export async function softDeleteThreads({
+    threadIds,
     userId
 }: {
-    threadId: string,
+    threadIds: string[],
     userId: string
 }) {
     try {
-        // Soft delete the thread
-        await supabase.from('threads')
+        // Soft delete the threads
+        const { error } = await supabase
+            .from('threads')
+            .update({ deleted_at: new Date().toISOString() })
+            .in('id', threadIds)
+            .eq('fk_user_id', userId);
+        if (error) {
+            logger.error(`Error soft deleting threads: ${error.message}`);
+            throw new QueryError(`Error soft deleting threads ${JSON.stringify(error)}`, error);
+        }
+        logger.info(`Soft deleted ${threadIds.length} threads for user ID: ${userId}`);
+
+        // Soft delete all messages in the threads
+        await supabase.from('messages')
             .update({
+                status: 'deleted' as MessageStatus,
                 deleted_at: new Date()
             })
-            .eq('id', threadId)
+            .in('fk_thread_id', threadIds)
             .eq('fk_user_id', userId);
+        logger.info(`Soft deleted messages for threads: ${threadIds.join(', ')} for user ID: ${userId}`);
 
-        logger.info(`Soft deleted thread with ID: ${threadId} for user ID: ${userId}`);
+        // Reset thread memories
+        await supabase.from('thread_memories')
+            .update({
+                summary: null,
+                last_summary_at: null
+            })
+            .in('fk_thread_id', threadIds);
+        logger.info(`Reset memories for threads: ${threadIds.join(', ')} for user ID: ${userId}`);
     } catch (error) {
         throw error;
     }

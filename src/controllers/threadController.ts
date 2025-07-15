@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { canSend, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteThread, streamToOpenAI } from "../services/threadServices";
+import { canSend, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteThreads, streamToOpenAI, updateThreadMode } from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
 import { isUserPro } from "../services/userServices";
@@ -79,7 +79,8 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         await insertThread({
             threadId,
             characterId,
-            userId
+            userId,
+            modeId
         });
         // add user message to a thread messages
         const userMessage = {
@@ -147,6 +148,11 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
         }
 
         await insertMessages([systemMessage]);
+
+        await updateThreadMode({
+            threadId,
+            modeId,
+        })
 
         res.status(200).json({
             message: 'Mode updated successfully',
@@ -226,20 +232,19 @@ export async function clearConversation(req: Request, res: Response, next: NextF
     }
 }
 
-export async function deleteThread(req: Request, res: Response, next: NextFunction) {
+export async function deleteThreads(req: Request, res: Response, next: NextFunction) {
     try {
-        const { threadId } = req.params;
+        const { threadIds } = req.body;
         const userId = res.locals.userId;
 
         // Soft delete the thread
-        await softDeleteThread({
-            threadId,
+        await softDeleteThreads({
+            threadIds,
             userId
         });
 
         res.status(200).json({
-            message: 'Thread deleted successfully',
-            threadId
+            message: 'Threads deleted successfully',
         });
     } catch (error) {
         next(error);
@@ -265,3 +270,23 @@ export async function getThreads(req: Request, res: Response, next: NextFunction
         next(error);
     }
 }
+
+export async function pinThreads(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+        const { threadIds } = req.body;
+
+        // Validate threadIds
+        if (!Array.isArray(threadIds) || threadIds.length === 0) {
+            return res.status(400).json({ error: 'Invalid thread IDs' });
+        }
+
+        // Pin threads in the database
+        await supabase.from('threads').update({ is_pinned: true }).in('id', threadIds).eq('fk_user_id', userId);
+
+        res.status(200).json({ message: 'Threads pinned successfully' });
+    } catch (error) {
+        next(error);
+    }
+}
+
