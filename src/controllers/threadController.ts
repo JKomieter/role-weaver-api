@@ -259,9 +259,8 @@ export async function getThreads(req: Request, res: Response, next: NextFunction
             characterId,
             searchText
         });
-        res.status(200).json({
-            threads
-        });
+        
+        res.status(200).json(threads);
     } catch (error) {
         next(error);
     }

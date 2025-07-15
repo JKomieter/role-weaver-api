@@ -775,7 +775,7 @@ export async function selectThreads({
     userId,
     characterId,
     searchText,
-    batch = 25
+    batch = 30
 }: {
     page: number,
     userId: string,
@@ -784,42 +784,18 @@ export async function selectThreads({
     batch?: number
 }) {
     try {
-        let query = supabase
-            .from('threads')
-            .select(`
-                    id,
-                    title,
-                    updated_at,
-                    fk_character_id,
-                    character:characters (
-                        id,
-                        name,
-                        avatar_url
-                    ),
-                    last_snippet:messages!threads_fk_character_id_fkey(content)
-                `)
-            .eq('fk_user_id', userId)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false });
+        const { data, error } = await supabase.rpc('fn_threads_history', {
+            p_user_id: userId,
+            p_character_id: characterId || null,
+            p_search: searchText || null,
+            p_offset: page * batch,
+            p_limit: batch
+        })
 
-        // If characterId is provided, filter by characterId
-        if (characterId) {
-            query = query.eq('fk_character_id', characterId);
-        }
-
-        // If searchText is provided, filter by title or description
-        if (searchText) {
-            query = query.ilike('title', `%${searchText}%`)
-        }
-
-        // Paginate results
-        query = query.range(page * batch, (page + 1) * batch - 1);
-
-        const { data, error } = await query;
         if (error && error.code !== 'PGRST116') {
-            throw new QueryError('Threads cannot be found', error);
+            throw new QueryError('Error fetching threads', error);
         }
-        logger.info(`Fetched ${data?.length || 0} threads for user ID: ${userId}`);
+        logger.info(`Fetched ${data.length} threads for user ID: ${userId}, page: ${page}`);
         return data || [];
     } catch (error) {
         throw error

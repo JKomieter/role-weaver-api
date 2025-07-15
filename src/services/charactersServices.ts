@@ -13,7 +13,7 @@ export async function selectAllCharacters() {
                 first_name,
                 last_name,
                 description,
-                image_url,
+                avatar_url,
                 is_pro,
                 accent_color,
                 tagline,
