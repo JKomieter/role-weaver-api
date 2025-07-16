@@ -45,26 +45,27 @@ export async function getUserBoosts(userId: string): Promise<{
     turnsRemaining: number;
 }> {
     try {
+        // accumulate all boosts from the boosts table that has a greater expires_at for that user 
         const { data, error } = await supabase
             .from('boosts')
             .select('turns_total, turns_remaining')
             .eq('fk_user_id', userId)
-            .single();
-        if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
+            .gt('expires_at', new Date().toISOString());
+        if (error && error.code !== 'PGRST116') {
             throw new QueryError('Error fetching user boosts', error);
         }
-
-        if (!data) {
+        if (!data || data.length === 0) {
             return {
                 turnsTotal: 0,
                 turnsRemaining: 0
             };
         }
-
+        const turnsTotal = data.reduce((acc, boost) => acc + boost.turns_total, 0);
+        const turnsRemaining = data.reduce((acc, boost) => acc + boost.turns_remaining, 0);
         return {
-            turnsTotal: data.turns_total,
-            turnsRemaining: data.turns_remaining
-        }
+            turnsTotal,
+            turnsRemaining
+        };
     } catch (error) {
         throw error;
     }
