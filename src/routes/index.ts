@@ -6,7 +6,7 @@ import revenuecatWebhookHandler from "../utils/revenuecatWebhookHandler";
 
 const router = Router();
 
-router.use('/users', userRouter)
+router.use('/user', userRouter)
 router.use('/characters', charactersRouter);
 router.use('/thread', threadRouter);
 router.post('/webhooks/revenuecat', revenuecatWebhookHandler);

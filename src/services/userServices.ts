@@ -39,3 +39,33 @@ export async function isUserPro(userId: string): Promise<boolean> {
         throw error;
     }
 }
+
+export async function getUserBoosts(userId: string): Promise<{
+    turnsTotal: number;
+    turnsRemaining: number;
+}> {
+    try {
+        const { data, error } = await supabase
+            .from('boosts')
+            .select('turns_total, turns_remaining')
+            .eq('fk_user_id', userId)
+            .single();
+        if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
+            throw new QueryError('Error fetching user boosts', error);
+        }
+
+        if (!data) {
+            return {
+                turnsTotal: 0,
+                turnsRemaining: 0
+            };
+        }
+
+        return {
+            turnsTotal: data.turns_total,
+            turnsRemaining: data.turns_remaining
+        }
+    } catch (error) {
+        throw error;
+    }
+}

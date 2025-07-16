@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response  } from "express";
-import { getUserDailyQuota } from "../services/userServices";
+import { getUserBoosts, getUserDailyQuota } from "../services/userServices";
 
 
 export async function dailyQuota(req: Request, res: Response, next: NextFunction) {
@@ -10,6 +10,16 @@ export async function dailyQuota(req: Request, res: Response, next: NextFunction
             dailyQuota,
             dailyQuotaLeft
         });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getBoosts(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+        const boosts = await getUserBoosts(userId);
+        res.status(200).json(boosts);
     } catch (error) {
         next(error);
     }
