@@ -187,6 +187,8 @@ export async function insertMessages(
 ) {
     try {
         const now = Date.now();
+        const interval = 1000; // 1 second between messages
+
         const prepared = messages.map((msg, i) => ({
             id: msg.id || uuidv4(),
             content: msg.content,
@@ -195,7 +197,7 @@ export async function insertMessages(
             fk_user_id: msg.userId,
             fk_character_id: msg.characterId,
             status: msg.status || 'pending',
-            created_at: new Date(now - (messages.length - 1 - i) * 1000).toISOString() 
+            created_at: new Date(now - (messages.length - 1 - i) * interval).toISOString()
         }));
         const { data, error } = await supabase.from('messages').insert(prepared).select('id');
         if (error) throw new QueryError('Error inserting messages', error);
