@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { changeMode, clearConversation, deleteMessage, deleteThreads, getThread, getThreads, pinThreads, reportIssue, send, threadChatStream } from "../controllers/threadController";
+import { changeMode, clearChatHistory, clearConversation, deleteMessage, deleteThreads, getThread, getThreads, pinThreads, reportIssue, send, threadChatStream } from "../controllers/threadController";
 import { body, param, query } from "express-validator";
 import protect from "../config/auth";
 
@@ -73,6 +73,11 @@ threadRouter.patch(
     '/pin',
     body('threadIds').isArray().notEmpty(),
     pinThreads
+)
+
+threadRouter.delete(
+    '/clear/history',
+    clearChatHistory
 )
 
 export default threadRouter;

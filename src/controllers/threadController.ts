@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { canSend, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteThreads, streamToOpenAI, updateThreadMode } from "../services/threadServices";
+import { canSend, hardDeleteThreadMemories, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteMessages, softDeleteThreads, streamToOpenAI, updateThreadMode } from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
 import { isUserPro } from "../services/userServices";
@@ -290,3 +290,33 @@ export async function pinThreads(req: Request, res: Response, next: NextFunction
     }
 }
 
+export async function clearChatHistory(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+
+        // soft delete all user's threads
+        const { data, error } = await supabase.from('threads').update({ 
+            deleted_at: new Date().toISOString() 
+        }).eq('fk_user_id', userId)
+        .select('id');
+
+        if (error && error.code !== 'PGRST116') {
+            logger.error(`Error clearing chat history for user ${userId}: ${error.message}`);
+            return res.status(500).json({ error: 'Failed to clear chat history' });
+        }
+        
+        // hard delete thread memories
+        if (data && data.length > 0) {
+            const threadIds = data.map(thread => thread.id);
+            await hardDeleteThreadMemories(threadIds);
+            await softDeleteMessages({
+                threadIds,
+                userId
+            })
+        }
+
+        res.status(200).json({ message: 'Chat history cleared successfully' });
+    } catch (error) {
+        next(error);
+    }
+}

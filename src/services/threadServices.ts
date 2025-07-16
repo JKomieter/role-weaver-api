@@ -195,12 +195,13 @@ export async function insertMessages(
             fk_user_id: msg.userId,
             fk_character_id: msg.characterId,
             status: msg.status || 'pending',
-            created_at: new Date(now + i).toISOString() // adds 1ms per message
+            created_at: new Date(now - (messages.length - 1 - i) * 1000).toISOString() 
         }));
         const { data, error } = await supabase.from('messages').insert(prepared).select('id');
         if (error) throw new QueryError('Error inserting messages', error);
         logger.info(`Inserted ${data?.length || 0} messages into the database`);
         return data?.map(d => d.id) || [];
+
     } catch (error) {
         throw error
     }
@@ -768,6 +769,50 @@ export async function softClearConversation({
     }
 }
 
+export async function softDeleteMessages({
+    threadIds,
+    userId
+}: {
+        threadIds: string[],
+    userId: string
+}) {
+    try {
+        // Soft delete all messages in the threads
+        const { error } = await supabase
+            .from('messages')
+            .update({
+                status: 'deleted' as MessageStatus,
+                deleted_at: new Date().toISOString()
+            })
+            .in('fk_thread_id', threadIds)
+            .eq('fk_user_id', userId);
+        if (error) {
+            logger.error(`Error soft deleting messages: ${error.message}`);
+            throw new QueryError(`Error soft deleting messages ${JSON.stringify(error)}`, error);
+        }
+        logger.info(`Soft deleted messages for threads: ${threadIds.join(', ')} for user ID: ${userId}`);
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function hardDeleteThreadMemories(threadIds: string[]) {
+    try {
+        // Hard delete all memories in the threads
+        const { error } = await supabase
+            .from('thread_memories')
+            .delete()
+            .in('fk_thread_id', threadIds);
+        if (error) {
+            logger.error(`Error hard deleting thread memories: ${error.message}`);
+            throw new QueryError(`Error hard deleting thread memories ${JSON.stringify(error)}`, error);
+        }
+        logger.info(`Hard deleted memories for threads: ${threadIds.join(', ')}`);
+    } catch (error) {
+        throw error;
+    }
+}
+
 export async function softDeleteThreads({
     threadIds,
     userId
@@ -789,22 +834,14 @@ export async function softDeleteThreads({
         logger.info(`Soft deleted ${threadIds.length} threads for user ID: ${userId}`);
 
         // Soft delete all messages in the threads
-        await supabase.from('messages')
-            .update({
-                status: 'deleted' as MessageStatus,
-                deleted_at: new Date()
-            })
-            .in('fk_thread_id', threadIds)
-            .eq('fk_user_id', userId);
+        await softDeleteMessages({
+            threadIds,
+            userId
+        });
         logger.info(`Soft deleted messages for threads: ${threadIds.join(', ')} for user ID: ${userId}`);
 
-        // Reset thread memories
-        await supabase.from('thread_memories')
-            .update({
-                summary: null,
-                last_summary_at: null
-            })
-            .in('fk_thread_id', threadIds);
+        // Delete all thread memories
+        await hardDeleteThreadMemories(threadIds)
         logger.info(`Reset memories for threads: ${threadIds.join(', ')} for user ID: ${userId}`);
     } catch (error) {
         throw error;
