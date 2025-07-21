@@ -52,7 +52,7 @@ threadRouter.post(
 
 threadRouter.post(
     '/chat/report/:threadId',
-    param('threadId').isUUID(),
+    param('threadId').optional().isUUID(),
     body('category'),
     reportIssue
 );

@@ -125,7 +125,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
 export async function changeMode(req: Request, res: Response, next: NextFunction) {
     try {
         const { threadId } = req.params;
-        const { modeId, characterId } = req.body;
+        const { modeId, mode, characterId } = req.body;
 
         // if mode is pro and user is not pro, return error
         const isPro = await isUserPro(res.locals.userId);
@@ -139,7 +139,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
 
         // insert a system message to change the mode
         const systemMessage = {
-            content: `Mode changed to ${modeId}`,
+            content: `Mode changed to ${mode}`,
             role: 'system' as Role,
             threadId,
             userId: res.locals.userId,
@@ -191,7 +191,7 @@ export async function reportIssue(req: Request, res: Response, next: NextFunctio
 
         await supabase.from("reports")
             .insert({
-                fk_thread_id: threadId,
+                fk_thread_id: threadId || null,
                 fk_user_id: userId,
                 category,
                 device_info: deviceInfo,
