@@ -1,4 +1,4 @@
-import { NextFunction, Response, Request } from "express";
+import { NextFunction, Request, Response } from "express";
 import supabase from "../db/client";
 
 
@@ -11,7 +11,7 @@ export async function waitlist(req: Request, res: Response, next: NextFunction) 
                 name: name || null,
             });
 
-            // send confirmation email
+        // send confirmation email
 
         res.status(200).json({
             message: 'Successfully added to waitlist',
