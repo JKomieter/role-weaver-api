@@ -481,7 +481,7 @@ export async function streamToOpenAI({
         model: 'gpt-4.1',
         messages: [...prompt],
         stream: true,
-        max_tokens: 1000, // Adjust as needed
+        max_completion_tokens: 1000, // Adjust as needed
         temperature: 0.7, // Adjust as needed
     });
 
@@ -640,8 +640,8 @@ async function generateConversationTitle(threadId: string) {
         const { choices } = await openai.chat.completions.create({
             model: 'o4-mini',
             messages: [{ role: 'system', content: 'You are a title generator.' }, { role: 'user', content: prompt.trim() }],
-            max_completion_tokens: 20,
-            temperature: 0.3,
+            max_completion_tokens: 10,
+            // temperature: 0.3,
         });
         const title = choices[0].message.content?.trim() || '';
         if (title) {
@@ -697,7 +697,7 @@ async function maybeSummarize(threadId: string) {
             model: "o4-mini",
             messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
             max_completion_tokens: 120,
-            temperature: 0.3,
+            // temperature: 0.3,
         });
 
         // update the thread memory with the new summary
