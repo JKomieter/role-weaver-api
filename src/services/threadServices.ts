@@ -608,7 +608,7 @@ async function generateConversationTitle(threadId: string) {
         if (threadError && threadError.code !== 'PGRST116') {
             throw new QueryError('Error fetching thread for title generation', threadError);
         }
-        if (thread?.title) {
+        if (thread && thread.title) {
             logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
             return;
         }
@@ -638,7 +638,7 @@ async function generateConversationTitle(threadId: string) {
             Generate a concise and descriptive title for this conversation in 5 words or less.
             Return ONLY the title text.`;
         const { choices } = await openai.chat.completions.create({
-            model: 'pt-3.5-turbo-0125',
+            model: 'o4-mini',
             messages: [{ role: 'system', content: 'You are a title generator.' }, { role: 'user', content: prompt.trim() }],
             max_completion_tokens: 20,
             temperature: 0.3,
@@ -694,7 +694,7 @@ async function maybeSummarize(threadId: string) {
         const prompt = buildSummarizationPrompt(msgs || [], mem?.summary || '').trim();
 
         const { choices } = await openai.chat.completions.create({
-            model: 'pt-3.5-turbo-0125',
+            model: "o4-mini",
             messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
             max_completion_tokens: 120,
             temperature: 0.3,

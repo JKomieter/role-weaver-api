@@ -10,5 +10,6 @@ router.use('/user', userRouter)
 router.use('/characters', charactersRouter);
 router.use('/thread', threadRouter);
 router.post('/webhooks/revenuecat', revenuecatWebhookHandler);
+router.post('/waitlist')
 
 export default router;

@@ -24,3 +24,4 @@ app.use(errorHandler);
 Sentry.setupExpressErrorHandler(app);
 
 export default app;
+
