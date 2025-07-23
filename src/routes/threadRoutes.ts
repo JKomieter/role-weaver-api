@@ -46,6 +46,7 @@ threadRouter.post(
     '/chat/change-mode/:threadId',
     body('modeId').isUUID(),
     body('characterId').isUUID(),
+    body('modeName').optional().isString(),
     param('threadId').isUUID(),
     changeMode
 )

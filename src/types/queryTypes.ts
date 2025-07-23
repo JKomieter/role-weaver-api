@@ -28,3 +28,83 @@ export interface Thread {
 
 export type Category = 
 'lore' | 'relationship' | 'case_history' | 'environment' | 'appearance' | 'style' | 'persona_detail';
+
+/**
+ * This represente the data column for a challenge of Rex's 
+ * The challenge involves hidden words that the user taps to reveal
+ * Taps are limited by `reveal_limit`, and the user must answer a question based on the revealed text.
+ */
+export interface RedactedDossier {
+    dossier_text: {
+        id: number;
+        text: string;
+        redacted: boolean;
+    }[],
+    question: string;
+    answers: string[];
+    correct_answer: string;
+    reveal_limit: number;
+}
+
+/**
+ * This represents the data column for a prophecy rebuild challenge.
+ * The challenge involves fragments of a prophecy that the user must arrange in the correct order.
+ */
+export interface ProphecyRebuild {
+    fragments: string[];
+    question: string;
+    correct_order: string[];
+}
+
+/**
+ * This represents the data column for a system breach challenge.
+ * The challenge involves a sequence of logs that the user must analyze to find the correct answer.
+ */
+export interface SystemBreach {
+    log: {
+        sequence: string[];
+        correct_answer: string;
+    },
+    hint: string;
+}
+
+export interface Challenge {
+    id: string;
+    type: 'redacted_dossier' | 'prophecy_rebuild' | 'system_breach';
+    title: string;
+    status: 'locked' | 'unlocked' | 'pro';
+    fk_character_id: string;
+    data: RedactedDossier | ProphecyRebuild | SystemBreach;
+    order: number;
+    created_at: string;
+    feedback: {
+        success: string,
+        failure: string;
+    }
+    max_attempts: number;
+    is_pro: boolean;
+}
+
+export interface RedactedDossierProgress {
+    revealed_word_ids: number[];
+    last_input: string;
+}
+
+export interface ProphecyRebuildProgress {
+    last_input: string[];
+    attempts: number;
+}
+
+export interface SystemBreachProgress {
+    last_input: string;
+    attempts: number;
+}
+
+export interface UserChallenge {
+    id: string;
+    fk_user_id: string;
+    fk_challenge_id: string;
+    data: RedactedDossierProgress | ProphecyRebuildProgress | SystemBreachProgress;
+    started_at: string;
+    completed_at: string;
+}

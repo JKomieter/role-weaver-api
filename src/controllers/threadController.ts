@@ -125,7 +125,7 @@ export async function send(req: Request, res: Response, next: NextFunction) {
 export async function changeMode(req: Request, res: Response, next: NextFunction) {
     try {
         const { threadId } = req.params;
-        const { modeId, mode, characterId } = req.body;
+        const { modeId, modeName, characterId } = req.body;
 
         // if mode is pro and user is not pro, return error
         const isPro = await isUserPro(res.locals.userId);
@@ -139,7 +139,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
 
         // insert a system message to change the mode
         const systemMessage = {
-            content: `Mode changed to ${mode}`,
+            content: `Mode changed to ${modeName}`,
             role: 'system' as Role,
             threadId,
             userId: res.locals.userId,
@@ -156,8 +156,6 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
 
         res.status(200).json({
             message: 'Mode updated successfully',
-            threadId,
-            modeId
         });
     } catch (error) {
         next(error);

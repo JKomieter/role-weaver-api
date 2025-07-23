@@ -52,7 +52,7 @@ export async function selectThreadMessages({
             throw new QueryError('Thread messages cannot be found', error);
         }
         logger.info(`Fetched ${data?.length || 0} messages for thread ID: ${thread.id}`);
-        return data || [];
+        return (data || [])
     } catch (error) {
         throw error
     }
@@ -591,7 +591,7 @@ function buildSummarizationPrompt(messages: Array<{ role: Role, content: string 
     ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
     """
 
-    In ≤120 tokens, update the summary so it includes the new information and
+    In ≤256 tokens, update the summary so it includes the new information and
     retains important names, goals, and constraints.  Omit small talk.  
     Return ONLY the revised summary text.`
     )
@@ -601,10 +601,10 @@ async function generateConversationTitle(threadId: string) {
     try {
         // check if thread already has a title
         const { data: thread, error: threadError } = await supabase
-            .from('threads')
-            .select('title')
-            .eq('id', threadId)
-            .single();
+        .from('threads')
+        .select('title')
+        .eq('id', threadId)
+        .single();
         if (threadError && threadError.code !== 'PGRST116') {
             throw new QueryError('Error fetching thread for title generation', threadError);
         }
@@ -612,6 +612,7 @@ async function generateConversationTitle(threadId: string) {
             logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
             return;
         }
+        console.log(`Generating title for thread ID: ${threadId}`);
 
         // fetch 5 user+assistant messages excluding the system message
         const { data: messages, error: messagesError } = await supabase
@@ -640,10 +641,11 @@ async function generateConversationTitle(threadId: string) {
         const { choices } = await openai.chat.completions.create({
             model: 'o4-mini',
             messages: [{ role: 'system', content: 'You are a title generator.' }, { role: 'user', content: prompt.trim() }],
-            max_completion_tokens: 10,
+            max_completion_tokens: 500,
             // temperature: 0.3,
         });
-        const title = choices[0].message.content?.trim() || '';
+        console.log(JSON.stringify(choices, null, 2));
+        const title = choices[0].message.content?.trim();
         if (title) {
             // update the thread with the generated title
             const { error: updateError } = await supabase
@@ -662,13 +664,14 @@ async function generateConversationTitle(threadId: string) {
 
 async function maybeSummarize(threadId: string) {
     try {
+        logger.info(`Summarize thread: ${threadId}`);
         // count the last messages with 'role' = 'assistant' and 'status' = 'completed'
         const { data: count, error: countError } = await supabase.rpc('count_new_assistant_msgs', { p_thread: threadId });
         if (countError && countError.code !== 'PGRST116') {
             throw new QueryError('Error counting new assistant messages', countError);
         }
-        if (count < 8) {
-            logger.info(`Thread ${threadId} has less than 8 messages, skipping summarization`);
+        if (count < 4) {
+            logger.info(`Thread ${threadId} has less than 8 assistant messages, skipping summarization`);
             return;
         }
 
@@ -687,19 +690,21 @@ async function maybeSummarize(threadId: string) {
             .from('messages')
             .select('role, content')
             .eq('fk_thread_id', threadId)
+            .in('role', ['user', 'assistant'])
             .gt('created_at', mem?.last_summary_at || '1970-01-01T00:00:00Z')
             .order('created_at', { ascending: true })
-
+            .limit(8); // last 8 messages to summarize
+        
         // build the summarization prompt
         const prompt = buildSummarizationPrompt(msgs || [], mem?.summary || '').trim();
 
         const { choices } = await openai.chat.completions.create({
             model: "o4-mini",
             messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
-            max_completion_tokens: 120,
+            max_completion_tokens: 500,
             // temperature: 0.3,
         });
-
+        
         // update the thread memory with the new summary
         const newSummary = choices[0].message.content?.trim() || '';
         if (newSummary) {

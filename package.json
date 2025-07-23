@@ -1,7 +1,7 @@
 {
   "name": "role-weaver-api",
   "version": "1.0.0",
-  "description": "",
+  "description": "Your AI companion and cinemactic universe for role-playing games. Role Weaver API provides a powerful backend for building immersive RPG experiences with AI-driven characters, dynamic storytelling, and real-time interactions.",
   "main": "src/server.ts",
   "scripts": {
     "test": "jest --detectOpenHandles --timeout=5000",
