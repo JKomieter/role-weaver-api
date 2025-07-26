@@ -30,7 +30,7 @@ export type Category =
 'lore' | 'relationship' | 'case_history' | 'environment' | 'appearance' | 'style' | 'persona_detail';
 
 /**
- * This represente the data column for a challenge of Rex's 
+ * This represents the data column for a challenge of Rex's 
  * The challenge involves hidden words that the user taps to reveal
  * Taps are limited by `reveal_limit`, and the user must answer a question based on the revealed text.
  */
@@ -72,7 +72,7 @@ export interface Challenge {
     id: string;
     type: 'redacted_dossier' | 'prophecy_rebuild' | 'system_breach';
     title: string;
-    status: 'locked' | 'unlocked' | 'pro';
+    description: string;
     fk_character_id: string;
     data: RedactedDossier | ProphecyRebuild | SystemBreach;
     order: number;
@@ -81,7 +81,6 @@ export interface Challenge {
         success: string,
         failure: string;
     }
-    max_attempts: number;
     is_pro: boolean;
 }
 
@@ -107,4 +106,27 @@ export interface UserChallenge {
     data: RedactedDossierProgress | ProphecyRebuildProgress | SystemBreachProgress;
     started_at: string;
     completed_at: string;
+}
+
+export interface CaseHistory {
+    id: string;
+    title: string;
+    content: string | null;
+    released_at: string;
+    fk_character_id: string;
+    is_pro: boolean;
+}
+
+export interface Lore {
+    id: string;
+    title: string;
+    content: string;
+    thumbnail_url: string;
+    type: 'text' | 'video';
+    fk_character_id: string;
+    is_pro: boolean;
+    order: number;
+    fk_challenge_id: string | null;
+    created_at: string;
+    duration_in_seconds: number;
 }

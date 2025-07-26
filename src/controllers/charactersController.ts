@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { selectAllCharacters, selectCharacter } from "../services/charactersServices";
+import { selectAllCharacters, selectCharacter, selectCharacterCaseHistories, selectCharacterChallenges, selectCharacterLores } from "../services/charactersServices";
 
 
 export async function getCharacters(req: Request, res: Response, next: NextFunction) {
@@ -20,6 +20,36 @@ export async function getCharacter(req: Request, res: Response, next: NextFuncti
           return;
       }
       res.status(200).json({ character });
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function characterCaseHistories(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {characterId} = req.params;
+    const caseHistories = await selectCharacterCaseHistories(characterId);
+    res.status(200).json({ caseHistories });
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function characterLores(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {characterId} = req.params;
+    const lores = await selectCharacterLores(characterId);
+    res.status(200).json({ lores });
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function characterChallenges(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {characterId} = req.params;
+    const challenges = await selectCharacterChallenges(characterId);
+    res.status(200).json({ challenges });
   } catch (error) {
     next(error)
   }

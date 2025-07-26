@@ -1,5 +1,6 @@
 import supabase from "../db/client";
 import { QueryError } from "../middleware/errorHandler";
+import { CaseHistory, Challenge, Lore } from "../types/queryTypes";
 
 
 export async function selectAllCharacters() {
@@ -70,6 +71,55 @@ export async function isModePro(modeId: string): Promise<boolean> {
             throw new QueryError('Error checking mode pro status', error);
         }
         return data.is_pro;
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function selectCharacterCaseHistories(characterId: string) {
+    try {
+        // Fetch case history for a specific character
+        const { data, error } = await supabase
+            .from('case_histories')
+            .select('*')
+            .eq('fk_character_id', characterId)
+            
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching character case history', error);
+        }
+        return (data || []) as unknown as CaseHistory[];
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function selectCharacterLores(characterId: string) {
+    try {
+        const { data, error } = await supabase
+            .from('lores')
+            .select('*')
+            .eq('fk_character_id', characterId)
+            .order('order', { ascending: true });
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching character lores', error);
+        }
+        return (data || []) as unknown as Lore;
+    } catch (error) {
+        throw error;
+    }
+}
+
+export async function selectCharacterChallenges(characterId: string) {
+    try {
+        const { data, error } = await supabase
+            .from('challenges')
+            .select('*')
+            .eq('fk_character_id', characterId)
+            .order('order', { ascending: true });
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching character challenges', error);
+        }
+        return (data || []) as unknown as Challenge[];
     } catch (error) {
         throw error;
     }
