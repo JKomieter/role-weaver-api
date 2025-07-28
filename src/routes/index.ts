@@ -4,6 +4,8 @@ import userRouter from "./userRoutes";
 import threadRouter from "./threadRoutes";
 import revenuecatWebhookHandler from "../utils/revenuecatWebhookHandler";
 import messagingRouter from "./messagingRoutes";
+import loreRouter from "./loreRoutes";
+import challengeRouter from "./challengeRoutes";
 
 const router = Router();
 
@@ -12,5 +14,7 @@ router.use('/characters', charactersRouter);
 router.use('/thread', threadRouter);
 router.post('/webhooks/revenuecat', revenuecatWebhookHandler);
 router.use('/messaging', messagingRouter);
+router.use('/lore', loreRouter)
+router.use('/challenge', challengeRouter)
 
 export default router;

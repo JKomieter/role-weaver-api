@@ -40,8 +40,8 @@ export interface RedactedDossier {
         text: string;
         redacted: boolean;
     }[],
+    answer: string[];
     question: string;
-    answers: string[];
     correct_answer: string;
     reveal_limit: number;
 }
@@ -63,14 +63,16 @@ export interface ProphecyRebuild {
 export interface SystemBreach {
     log: {
         sequence: string[];
-        correct_answer: string;
     },
+    correct_answer: string;
     hint: string;
 }
 
+export type ChallengeType = 'redacted_dossier' | 'prophecy_rebuild' | 'system_breach';
+
 export interface Challenge {
     id: string;
-    type: 'redacted_dossier' | 'prophecy_rebuild' | 'system_breach';
+    type: ChallengeType;
     title: string;
     description: string;
     fk_character_id: string;
@@ -82,30 +84,18 @@ export interface Challenge {
         failure: string;
     }
     is_pro: boolean;
-}
-
-export interface RedactedDossierProgress {
-    revealed_word_ids: number[];
-    last_input: string;
-}
-
-export interface ProphecyRebuildProgress {
-    last_input: string[];
-    attempts: number;
-}
-
-export interface SystemBreachProgress {
-    last_input: string;
-    attempts: number;
+    reward_fk_lore_id: string | null;
 }
 
 export interface UserChallenge {
     id: string;
     fk_user_id: string;
     fk_challenge_id: string;
-    data: RedactedDossierProgress | ProphecyRebuildProgress | SystemBreachProgress;
+    last_input: string | null;
     started_at: string;
-    completed_at: string;
+    completed_at: string | null;
+    result: 'success' | 'failure' | null;
+    updated_at: string | null;
 }
 
 export interface CaseHistory {
@@ -129,4 +119,5 @@ export interface Lore {
     fk_challenge_id: string | null;
     created_at: string;
     duration_in_seconds: number;
+    key: string | null;
 }
