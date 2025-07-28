@@ -79,6 +79,7 @@ export async function submitChallengeAnswer(req: Request, res: Response, next: N
                 break;
             }
             default: {
+                console.error(`Unknown challenge type: ${challengeType}`);
                 break;
             }
         }
