@@ -15,13 +15,13 @@ interface Config {
 
 const envConfig: Config = {
   port: Number(process.env.PORT),
-  nodeEnv: process.env.NODE_ENV || 'development',
-  upstashToken: process.env.UPSTASH_TOKEN || 'upstask-token-placeholder',
-  supabaseKey: process.env.SUPABASE_KEY || 'supabase-key-placeholder',
-  pineconeApiKey: process.env.PINECONE_API_KEY || 'pinecone-api-key-placeholder',
-  pineconeIndexName: process.env.PINECONE_INDEX_NAME || 'index-name-placeholder',
-  pineconeHost: process.env.PINECONE_HOST || 'pinecone-host-placeholder',
-  openaiKey: process.env.OPENAI_API_KEY || 'openai-api-key-placeholder'
+  nodeEnv: process.env.NODE_ENV !,
+  upstashToken: process.env.UPSTASH_TOKEN!,
+  supabaseKey: process.env.SUPABASE_KEY!,
+  pineconeApiKey: process.env.PINECONE_API_KEY!,
+  pineconeIndexName: process.env.PINECONE_INDEX_NAME!,
+  pineconeHost: process.env.PINECONE_HOST!,
+  openaiKey: process.env.OPENAI_API_KEY!
 };
 
 export default envConfig;

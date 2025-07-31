@@ -6,7 +6,7 @@ import { isUserPro } from "../services/userServices";
 import { isModePro } from "../services/charactersServices";
 import supabase from "../db/client";
 import logger from "../config/logger";
-
+import sanitizeHtml from 'sanitize-html';
 
 export async function getThread(req: Request, res: Response, next: NextFunction) {
     try {
@@ -107,9 +107,13 @@ export async function send(req: Request, res: Response, next: NextFunction) {
             message: 'Message sent successfully',
             threadId,
         });
+        const sanitizedContent = sanitizeHtml(message.content, {
+            allowedTags: [],
+            allowedAttributes: {},
+        });
 
         await streamToOpenAI({
-            content: message.content,
+            content: sanitizedContent,
             threadId,
             userMessageId,
             assistantMessageId,
