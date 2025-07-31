@@ -61,12 +61,12 @@ export interface ProphecyRebuild {
  * The challenge involves a sequence of logs that the user must analyze to find the correct answer.
  */
 export interface SystemBreach {
-    log: {
-        sequence: string[];
-    },
     correct_answer: string;
-    hint: string;
+    caption: string;
+    code_block: string;
+    instruction: string
 }
+
 
 export type ChallengeType = 'redacted_dossier' | 'prophecy_rebuild' | 'system_breach';
 

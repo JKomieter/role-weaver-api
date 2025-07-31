@@ -68,19 +68,16 @@ export async function insertUserChallenge({
 export async function updateUserChallenge({
     userId,
     challengeId,
-    last_input,
     isCorrect
 }: {
     userId: string,
     challengeId: string,
-    last_input: string,
     isCorrect: boolean
 }) {
     try {
         const { data, error } = await supabase
             .from('user_challenges')
             .update({
-                last_input,
                 updated_at: new Date().toISOString(),
                 result: isCorrect ? 'success' : 'failure',
                 ...(isCorrect ? {
@@ -95,114 +92,6 @@ export async function updateUserChallenge({
             throw new Error(`Error updating user challenge: ${error.message}`);
         }
         return data;
-    } catch (error) {
-        throw error;
-    }
-}
-
-export async function answerProphecyRebuild({
-    userId,
-    challengeId,
-    answer
-}: {
-    userId: string,
-    challengeId: string,
-    answer: string
-}) {
-    try {
-        // get challenge
-        const challenge = await selectChallenge(challengeId);
-        // compare the answer with the challenge answer
-        if (!challenge || challenge.type !== 'prophecy_rebuild') {
-            throw new Error(`Challenge with ID ${challengeId} is not a prophecy rebuild challenge.`);
-        }
-        const correctOrder = (challenge.data as unknown as ProphecyRebuild).correct_order
-        let isCorrect = true;
-        if (JSON.stringify(answer) !== JSON.stringify(correctOrder)) {
-            isCorrect = false;
-        }
-        // update the user challenge progress
-        await updateUserChallenge({
-            userId,
-            challengeId,
-            last_input: answer,
-            isCorrect
-        })
-
-        return {
-            isCorrect,
-            feedback: isCorrect ? challenge.feedback.success : challenge.feedback.failure,
-        };
-    } catch (error) {
-        throw error;
-    }
-}
-
-export async function answerRedactedDossier({
-    userId,
-    challengeId,
-    answer,
-}: {
-    userId: string,
-    challengeId: string,
-    answer: string,
-}) {
-    try {
-        const challenge = await selectChallenge(challengeId);
-        if (!challenge || challenge.type !== 'redacted_dossier') {
-            throw new Error(`Challenge with ID ${challengeId} is not a redacted dossier challenge.`);
-        }
-        const correctAnswer = (challenge.data as unknown as RedactedDossier).correct_answer;
-        let isCorrect = false;
-        if (answer === correctAnswer) {
-            isCorrect = true;
-        }
-        // update the user challenge progress
-        await updateUserChallenge({
-            userId,
-            challengeId,
-            last_input: answer,
-            isCorrect
-        });
-        return {
-            isCorrect,
-            feedback: isCorrect ? challenge.feedback.success : challenge.feedback.failure,
-        };
-    } catch (error) {
-        throw error;
-    }
-}
-
-export async function answerSystemBreach({
-    userId,
-    challengeId,
-    answer,
-}: {
-    userId: string,
-    challengeId: string,
-    answer: string,
-}) {
-    try {
-        const challenge = await selectChallenge(challengeId);
-        if (!challenge || challenge.type !== 'system_breach') {
-            throw new Error(`Challenge with ID ${challengeId} is not a system breach challenge.`);
-        }
-        const correctAnswer = (challenge.data as unknown as SystemBreach).correct_answer;
-        let isCorrect = false;
-        if (answer === correctAnswer) {
-            isCorrect = true;
-        }
-        // update the user challenge progress
-        await updateUserChallenge({
-            userId,
-            challengeId,
-            last_input: answer,
-            isCorrect
-        });
-        return {
-            isCorrect,
-            feedback: isCorrect ? challenge.feedback.success : challenge.feedback.failure,
-        };
     } catch (error) {
         throw error;
     }

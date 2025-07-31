@@ -25,7 +25,7 @@ export async function selectLore(id: string) {
 export async function getVideoPresignedUrl(key: string) {
     try {
         const command = new GetObjectCommand({
-            Bucket: 'roleweaverlorevideos',
+            Bucket: process.env.BUCKET_NAME!,
             Key: key,
         });
         const url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });

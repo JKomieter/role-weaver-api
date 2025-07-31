@@ -4,6 +4,6 @@ import { body } from "express-validator";
 
 const messagingRouter = Router();
 
-messagingRouter.post('/waitlist', body('email').isEmail(), body('name').optional().isString(), waitlist);
+messagingRouter.post('/waitlist', body('email').isEmail(), waitlist);
 
 export default messagingRouter;
