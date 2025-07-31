@@ -54,22 +54,24 @@ export async function insertUserChallenge({
                 fk_challenge_id: challengeId,
                 started_at: new Date().toISOString(),
             })
-            .select('*')
+            .select('id')
             .single();
         if (error) {
             throw new Error(`Error inserting user challenge: ${error.message}`);
         }
-        return data;
+        return data.id as string;
     } catch (error) {
         throw error;
     }
 }
 
 export async function updateUserChallenge({
+    userChallengeId,
     userId,
     challengeId,
     isCorrect
 }: {
+    userChallengeId: string,
     userId: string,
     challengeId: string,
     isCorrect: boolean
@@ -84,6 +86,7 @@ export async function updateUserChallenge({
                     completed_at: new Date().toISOString()
                 } : {})
             })
+            .eq('id', userChallengeId)
             .eq('fk_user_id', userId)
             .eq('fk_challenge_id', challengeId)
             .select('*')

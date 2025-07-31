@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { selectChallenge, selectUserChallenge, updateUserChallenge } from '../services/challengeServices';
+import { insertUserChallenge, selectChallenge, selectUserChallenge, updateUserChallenge } from '../services/challengeServices';
 
 export async function getChallenge(req: Request, res: Response, next: NextFunction) {
     try {
@@ -29,12 +29,32 @@ export async function answerChallenge(req: Request, res: Response, next: NextFun
     try {
         const { id } = req.params;
         const userId = res.locals.userId;
-        const {isCorrect} = req.body;
+        const { isCorrect } = req.body;
+
+        // Try to find existing user challenge
+        let userChallenge = await selectUserChallenge({
+            userId,
+            challengeId: id
+        });
+
+        let userChallengeId: string;
+        if (!userChallenge) {
+            // Create if not found
+            userChallengeId = await insertUserChallenge({
+                userId,
+                challengeId: id,
+            });
+        } else {
+            userChallengeId = userChallenge.id;
+        }
+
         await updateUserChallenge({
+            userChallengeId,
             userId,
             challengeId: id,
             isCorrect
-        })
+        });
+
         res.status(200).json({ message: 'Challenge answer submitted successfully' });
     } catch (error) {
         next(error);
