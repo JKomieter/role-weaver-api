@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { insertUserChallenge, selectChallenge, selectUserChallenge, updateUserChallenge } from '../services/challengeServices';
+import { insertUserChallenge, selectAllChallenges, selectAllUserChallenges, selectChallenge, selectUserChallenge, updateUserChallenge } from '../services/challengeServices';
 
 export async function getChallenge(req: Request, res: Response, next: NextFunction) {
     try {
@@ -56,6 +56,25 @@ export async function answerChallenge(req: Request, res: Response, next: NextFun
         });
 
         res.status(200).json({ message: 'Challenge answer submitted successfully' });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getAllChallenges(req: Request, res: Response, next: NextFunction) {
+    try {
+        const challenges = await selectAllChallenges();
+        res.status(200).json({ challenges });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getUserChallenges(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+        const userChallenges = await selectAllUserChallenges({userId});
+        res.status(200).json({ userChallenges });
     } catch (error) {
         next(error);
     }

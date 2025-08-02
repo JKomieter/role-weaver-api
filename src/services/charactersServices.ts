@@ -124,3 +124,18 @@ export async function selectCharacterChallenges(characterId: string) {
         throw error;
     }
 }
+
+export async function selectAllCaseHistories() {
+    try {
+        // Fetch all case histories
+        const { data, error } = await supabase
+            .from('case_histories')
+            .select('*');
+        if (error) {
+            throw new QueryError('Error fetching all case histories', error);
+        }
+        return (data || []) as unknown as CaseHistory[];
+    } catch (error) {
+        throw error;
+    }
+}

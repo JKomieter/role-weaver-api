@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { getVideoPresignedUrl, selectLore } from "../services/loreService";
+import { getVideoPresignedUrl, selectAllLores, selectLore } from "../services/loreService";
 
 
 export async function getLore(req: Request, res: Response, next:NextFunction) {
@@ -23,6 +23,15 @@ export async function getLoreVideoPresignedUrl(req: Request, res: Response, next
         }
         const videoUrl = await getVideoPresignedUrl(key);
         return res.status(200).json({ videoUrl });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getAllLores(req: Request, res: Response, next: NextFunction) {
+    try {
+        const lores = await selectAllLores()
+        return res.status(200).json({ lores });
     } catch (error) {
         next(error);
     }

@@ -1,11 +1,16 @@
 import { Router } from "express";
 import { param, query } from "express-validator";
-import { getLore, getLoreVideoPresignedUrl } from "../controllers/loreController";
+import { getLore, getAllLores, getLoreVideoPresignedUrl } from "../controllers/loreController";
 import protect from "../config/auth";
 
 const loreRouter = Router();
 
 loreRouter.use(protect)
+
+loreRouter.get(
+    '/all',
+    getAllLores
+);
 
 loreRouter.get(
     '/:id',
@@ -19,5 +24,7 @@ loreRouter.get(
    query('key').isString().notEmpty(),
     getLoreVideoPresignedUrl
 );
+
+
 
 export default loreRouter;

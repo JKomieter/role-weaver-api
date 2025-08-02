@@ -14,7 +14,7 @@ router.use('/characters', charactersRouter);
 router.use('/thread', threadRouter);
 router.post('/webhooks/revenuecat', revenuecatWebhookHandler);
 router.use('/messaging', messagingRouter);
-router.use('/lore', loreRouter)
-router.use('/challenge', challengeRouter)
+router.use('/lores', loreRouter)
+router.use('/challenges', challengeRouter)
 
 export default router;

@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { selectAllCharacters, selectCharacter, selectCharacterCaseHistories, selectCharacterChallenges, selectCharacterLores } from "../services/charactersServices";
+import { selectAllCaseHistories, selectAllCharacters, selectCharacter, selectCharacterCaseHistories, selectCharacterChallenges, selectCharacterLores } from "../services/charactersServices";
 
 
 export async function getCharacters(req: Request, res: Response, next: NextFunction) {
@@ -50,6 +50,15 @@ export async function characterChallenges(req: Request, res: Response, next: Nex
     const {characterId} = req.params;
     const challenges = await selectCharacterChallenges(characterId);
     res.status(200).json({ challenges });
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function getAllCaseHistories(req: Request, res: Response, next: NextFunction) {
+  try {
+    const caseHistories = await selectAllCaseHistories();
+    res.status(200).json({ caseHistories });
   } catch (error) {
     next(error)
   }

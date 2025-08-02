@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { characterCaseHistories, characterChallenges, characterLores, getCharacter, getCharacters } from "../controllers/charactersController";
+import { characterCaseHistories, characterChallenges, characterLores, getAllCaseHistories, getCharacter, getCharacters } from "../controllers/charactersController";
 import { param } from "express-validator";
 import protect from "../config/auth";
 
@@ -7,7 +7,12 @@ const charactersRouter = Router();
 
 charactersRouter.get('/', getCharacters);
 
-charactersRouter.use(protect)
+charactersRouter.use(protect);
+
+charactersRouter.get(
+    '/case-histories/all',
+    getAllCaseHistories
+);
 
 charactersRouter.get(
     '/:id', 
@@ -32,5 +37,7 @@ charactersRouter.get(
     param('characterId').isUUID(),
     characterChallenges
 );
+
+
 
 export default charactersRouter;

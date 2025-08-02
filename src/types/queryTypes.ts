@@ -118,6 +118,6 @@ export interface Lore {
     order: number;
     fk_challenge_id: string | null;
     created_at: string;
-    duration_in_seconds: number;
+    time_to_consume: number;
     key: string | null;
 }

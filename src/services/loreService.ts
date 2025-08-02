@@ -34,3 +34,17 @@ export async function getVideoPresignedUrl(key: string) {
         throw error;
     }
 }
+
+export async function selectAllLores() {
+    try {
+        const { data, error } = await supabase
+            .from('lores')
+            .select('*');
+        if (error) {
+            throw new Error(`Error fetching all lores: ${error.message}`);
+        }
+        return data as unknown as Lore[];
+    } catch (error) {
+        throw error;
+    }
+}

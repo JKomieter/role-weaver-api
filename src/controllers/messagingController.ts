@@ -19,7 +19,7 @@ export async function waitlist(req: Request, res: Response, next: NextFunction) 
         // send confirmation email
         const html = await render(StripeWelcomeEmail());
         const { data, error } = await resend.emails.send({
-            from: "Acme <joelkomieter5@gmail.com>",
+            from: "joelkomieter5@gmail.com",
             to: [email],
             subject: "hello world",
             html

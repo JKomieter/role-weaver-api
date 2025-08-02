@@ -175,11 +175,7 @@ export async function deleteMessage(req: Request, res: Response, next: NextFunct
             messageId,
             threadId,
         });
-        res.status(200).json({
-            message: 'Message deleted successfully',
-            threadId,
-            messageId
-        });
+        res.status(204).send();
     } catch (error) {
         next(error);
     }

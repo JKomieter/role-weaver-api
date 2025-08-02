@@ -1,11 +1,16 @@
 import { Router } from "express";
 import { body, param } from "express-validator";
-import { answerChallenge, getChallenge, getUserChallenge } from "../controllers/challengeController";
+import { answerChallenge, getAllChallenges, getChallenge, getUserChallenge } from "../controllers/challengeController";
 import protect from "../config/auth";
 
 const challengeRouter = Router();
 
 challengeRouter.use(protect);
+
+challengeRouter.get(
+    '/all',
+    getAllChallenges
+);
 
 challengeRouter.get(
     '/:id',
