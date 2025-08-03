@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { body, param } from "express-validator";
-import { answerChallenge, getAllChallenges, getChallenge, getUserChallenge } from "../controllers/challengeController";
+import { answerChallenge, getAllChallenges, getChallenge, getUserChallenge, getUserChallenges } from "../controllers/challengeController";
 import protect from "../config/auth";
 
 const challengeRouter = Router();
@@ -19,9 +19,14 @@ challengeRouter.get(
 )
 
 challengeRouter.get(
-    '/user-challenge/:id',
+    '/user/:id',
     param('id').isUUID(),
     getUserChallenge
+)
+
+challengeRouter.get(
+    '/user',
+    getUserChallenges
 )
 
 challengeRouter.post(
@@ -29,6 +34,7 @@ challengeRouter.post(
     param('id').isUUID(),
     body('isCorrect').isBoolean(),
     answerChallenge
-)
+);
+
 
 export default challengeRouter;

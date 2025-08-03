@@ -3,6 +3,7 @@ import supabase from "../db/client";
 import { Lore } from "../types/queryTypes";
 import s3Client from "../config/s3Client";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { redis } from "../config/redis";
 
 
 export async function selectLore(id: string) {

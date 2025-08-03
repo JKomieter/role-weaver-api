@@ -7,7 +7,8 @@ import redisRateLimiter from './middleware/rateLimiter';
 import errorHandler from './middleware/errorHandler';
 import logger from './config/logger';
 import * as Sentry from "@sentry/node";
-
+import './jobs/renewDailyQuota';
+import './jobs/expireChatBoosts';
 
 const app = express();
 

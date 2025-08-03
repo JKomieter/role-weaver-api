@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { param, query } from "express-validator";
-import { getLore, getAllLores, getLoreVideoPresignedUrl } from "../controllers/loreController";
+import { getLore, getAllLores, getLoreVideoPresignedUrl, incrementLoreViews } from "../controllers/loreController";
 import protect from "../config/auth";
 
 const loreRouter = Router();
@@ -25,6 +25,10 @@ loreRouter.get(
     getLoreVideoPresignedUrl
 );
 
-
+loreRouter.post(
+    '/:id/increment-views',   
+    param('id').isUUID(),
+    incrementLoreViews
+);
 
 export default loreRouter;

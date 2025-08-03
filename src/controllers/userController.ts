@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response  } from "express";
 import { getUserBoosts, getUserDailyQuota } from "../services/userServices";
+import supabase from "../db/client";
 
 
 export async function dailyQuota(req: Request, res: Response, next: NextFunction) {

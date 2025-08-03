@@ -1,5 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { getVideoPresignedUrl, selectAllLores, selectLore } from "../services/loreService";
+import { redis } from "../config/redis";
+import supabase from "../db/client";
 
 
 export async function getLore(req: Request, res: Response, next:NextFunction) {
@@ -34,5 +36,36 @@ export async function getAllLores(req: Request, res: Response, next: NextFunctio
         return res.status(200).json({ lores });
     } catch (error) {
         next(error);
+    }
+}
+
+
+export async function incrementLoreViews(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { id } = req.params;
+        const userId = res.locals.userId;
+        const userHasViewedLore = await redis.sismember(`lore:${id}:views`, userId);
+        if (userHasViewedLore === 1) return 0; // User has already viewed this lore, no need to increment views
+        await redis.sadd(`lore:${id}:views`, userId);
+        // get lore views
+        const { data, error } = await supabase
+            .from('lores')
+            .select('views')
+            .eq('id', id)
+        if (error && error.code !== 'PGRST116') {
+            throw new Error(`Error fetching lore views: ${error.message}`);
+        }
+        const views = data?.[0]?.views || 0;
+        const { error: updateError } = await supabase
+            .from('lores')
+            .update({ views: views + 1 })
+            .eq('id', id);
+        if (updateError) {
+            throw new Error(`Error updating lore views: ${updateError.message}`);
+        }
+        return views + 1;
+    } catch (error) {
+        next(error);
+        
     }
 }

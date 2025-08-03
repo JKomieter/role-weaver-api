@@ -318,3 +318,24 @@ export async function clearChatHistory(req: Request, res: Response, next: NextFu
         next(error);
     }
 }
+
+export async function requestExportAllChats(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = res.locals.userId;
+        const { data, error } = await supabase
+            .from('chat_exports')
+            .insert({
+                fk_user_id: userId,
+            })
+            .select('id')
+            .single();
+
+        if (error) {
+            throw new Error(`Error requesting chat export: ${error.message}`);
+        }
+        console.log(`Chat export requested for user ${userId}, export ID: ${data.id}`);
+        res.status(200).json({ exportId: data.id });
+    } catch (error) {
+        next(error);
+    }
+}
