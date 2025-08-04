@@ -6,7 +6,9 @@ export const renewDailyQuotaJob = new cron.CronJob('0 0 * * *', async () => {
     try {
         const { data, error } = await supabase
             .from('profiles')
-            .update({ daily_quota: 20 }) // Reset daily quota to 100
+            .update({ daily_quota_left: 20 }) // Reset daily quota to 20
+            // .or('id.not.is.null')
+            .lt('daily_quota_left', 20) // Only update users with less than 20 left
             .select('id');
 
         if (error) {

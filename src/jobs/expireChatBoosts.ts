@@ -7,7 +7,7 @@ export const expireChatBoostsJob = new cron.CronJob('0 0 * * *', async () => {
         const { data, error } = await supabase
             .from('boosts')
             .update({ expires_at: new Date().toISOString() }) // Set expires_at to current time
-            .eq('expires_at', null) 
+            .is('expires_at', null) 
             .select('id');
 
         if (error) {
