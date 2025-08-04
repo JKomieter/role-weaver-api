@@ -13,6 +13,11 @@ challengeRouter.get(
 );
 
 challengeRouter.get(
+    '/my-challenges',
+    getUserChallenges
+);
+
+challengeRouter.get(
     '/:id',
     param('id').isUUID(),
     getChallenge
@@ -22,11 +27,6 @@ challengeRouter.get(
     '/user/:id',
     param('id').isUUID(),
     getUserChallenge
-)
-
-challengeRouter.get(
-    '/user',
-    getUserChallenges
 )
 
 challengeRouter.post(

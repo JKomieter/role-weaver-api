@@ -20,4 +20,5 @@ export const expireChatBoostsJob = new cron.CronJob('0 0 * * *', async () => {
     }
 }
 , null, true, 'America/New_York');
+expireChatBoostsJob.start();
 export default expireChatBoostsJob;

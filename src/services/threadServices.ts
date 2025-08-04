@@ -251,7 +251,7 @@ export async function getPinconeContext({
         const response = await namespace.searchRecords({
             query: {
                 inputs: { text: content },
-                topK: 5,
+                topK: 7,
             },
         })
         const ranked = response.result.hits
@@ -259,9 +259,10 @@ export async function getPinconeContext({
             .slice(0, 5)
             .map(hit => ({
                 text: (hit.fields as { text?: string }).text || '',
+                type: (hit.fields as { type?: string }).type || '',
             }))
             .filter(Boolean)
-            .map(hit => hit.text);
+            .map(hit => `## ${hit.type}:\n${hit.text.trim()}`);
         const prompt = ranked.join('\n\n');
         return prompt
     } catch (error) {
@@ -608,10 +609,10 @@ async function generateConversationTitle(threadId: string) {
         if (threadError && threadError.code !== 'PGRST116') {
             throw new QueryError('Error fetching thread for title generation', threadError);
         }
-        if (thread && thread.title) {
-            logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
-            return;
-        }
+        // if (thread && thread.title) {
+        //     logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
+        //     return;
+        // }
         console.log(`Generating title for thread ID: ${threadId}`);
 
         // fetch 5 user+assistant messages excluding the system message
@@ -632,6 +633,13 @@ async function generateConversationTitle(threadId: string) {
             logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
             return;
         }
+
+        // if the number of messages is not a multiple of 5,return
+        if (messages.length % 5 !== 0) {
+            logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
+            return;
+        } 
+
         // build the prompt for title generation
         const prompt = `You are a title generator for a chat thread.
             Here are the last 5 messages in the conversation:
