@@ -1,5 +1,16 @@
 import winston from 'winston';
 
+const transports = process.env.NODE_ENV === 'development' ?
+    [
+        new winston.transports.Console(),
+        new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
+        new winston.transports.File({ filename: 'logs/combined.log' }),
+    ] :
+    [
+        new winston.transports.Console(),
+    ];
+
+
 const logger = winston.createLogger({
     level: 'info', // Minimum log level to record
     format: winston.format.combine(
@@ -8,11 +19,7 @@ const logger = winston.createLogger({
         winston.format.splat(),
         winston.format.json() // Log messages as JSON
     ),
-    transports: [
-        new winston.transports.Console(), // Log to the console
-        new winston.transports.File({ filename: 'logs/error.log', level: 'error' }), // Log errors to a file
-        new winston.transports.File({ filename: 'logs/combined.log' }), // Log all levels to a file
-    ],
+    transports,
 });
 
 // If not in production, log to the console in a more readable format

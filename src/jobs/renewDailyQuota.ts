@@ -2,7 +2,7 @@ import * as cron from 'cron';
 import supabase from '../db/client';
 
 // Renew daily quota for all users at midnight
-export const renewDailyQuotaJob = new cron.CronJob('0 0 * * *', async () => {
+const renewDailyQuotaJob = new cron.CronJob('0 0 * * *', async () => {
     try {
         const { data, error } = await supabase
             .from('profiles')

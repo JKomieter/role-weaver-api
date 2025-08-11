@@ -2,7 +2,7 @@ import * as cron from 'cron';
 import supabase from '../db/client';
 
 // Job to expire chat boosts at midnight every day
-export const expireChatBoostsJob = new cron.CronJob('0 0 * * *', async () => {
+const expireChatBoostsJob = new cron.CronJob('0 0 * * *', async () => {
     try {
         const { data, error } = await supabase
             .from('boosts')

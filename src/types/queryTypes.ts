@@ -24,6 +24,7 @@ export interface Thread {
     title: string | null;
     archived: boolean | null;
     updated_at: string | null;
+    last_interaction_type: 'unreplied_question' | 'soft_closure' | 'ghosted' | 'into_only';
 }
 
 export type Category = 

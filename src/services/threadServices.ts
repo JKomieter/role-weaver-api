@@ -544,14 +544,21 @@ export async function streamToOpenAI({
             .eq('id', assistantMessageId);
     }
 
+    // update the thread's updated_at timestamp
+    await supabase
+        .from('threads')
+        .update({ updated_at: new Date().toISOString() })
+        .eq('id', threadId);
+
     // end broadcast
     await endBroadcast(threadId);
-    logger.info('Streaming Response', { ...responseStream })
 
     // Call summarization
     await maybeSummarize(threadId)
     // Call title generation
     await generateConversationTitle(threadId);
+    // Update the last interaction type in the thread
+    await updateLastInteractionType(threadId);
 }
 
 
@@ -561,7 +568,6 @@ async function endBroadcast(threadId: string) {
         evt: 'done',
         data: { message: 'Response completed', threadId }
     });
-    logger.info(`Broadcasted end of response for thread ID: ${threadId}`);
 
     const responses = clients.get(threadId);
     if (responses) {
@@ -573,10 +579,8 @@ async function endBroadcast(threadId: string) {
             }
         });
     }
-    logger.info(`Closed connections for thread ID: ${threadId}`);
 
     clients.delete(threadId);
-    logger.info(`Removed thread ID: ${threadId} from clients store`);
 }
 
 function buildSummarizationPrompt(messages: Array<{ role: Role, content: string }>, summary: string): string {
@@ -602,10 +606,10 @@ async function generateConversationTitle(threadId: string) {
     try {
         // check if thread already has a title
         const { data: thread, error: threadError } = await supabase
-        .from('threads')
-        .select('title')
-        .eq('id', threadId)
-        .single();
+            .from('threads')
+            .select('title')
+            .eq('id', threadId)
+            .single();
         if (threadError && threadError.code !== 'PGRST116') {
             throw new QueryError('Error fetching thread for title generation', threadError);
         }
@@ -638,7 +642,7 @@ async function generateConversationTitle(threadId: string) {
         if (messages.length % 5 !== 0) {
             logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
             return;
-        } 
+        }
 
         // build the prompt for title generation
         const prompt = `You are a title generator for a chat thread.
@@ -652,7 +656,7 @@ async function generateConversationTitle(threadId: string) {
             max_completion_tokens: 500,
             // temperature: 0.3,
         });
-        console.log(JSON.stringify(choices, null, 2));
+
         const title = choices[0].message.content?.trim();
         if (title) {
             // update the thread with the generated title
@@ -667,6 +671,61 @@ async function generateConversationTitle(threadId: string) {
         }
     } catch (error) {
         logger.error(JSON.stringify(error));
+    }
+}
+
+async function updateLastInteractionType(threadId: string) {
+    try {
+        // get the last 4 messages
+        const { data: messages, error: messagesError } = await supabase
+            .from('messages')
+            .select('role, content')
+            .eq('fk_thread_id', threadId)
+            .is('deleted_at', null)
+            .in('status', ['completed'])
+            .in('role', ['user', 'assistant'])
+            .order('created_at', { ascending: false })
+            .limit(4);
+        if (messagesError && messagesError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching messages for last interaction type', messagesError);
+        }
+        if (!messages || messages.length < 2) {
+            logger.info(`Thread ${threadId} has less than 2 messages, skipping last interaction type update`);
+            return;
+        }
+        const prompt = `Analyze the conversation between the user and assistant below and determine the type of last interaction.
+
+        Return only one of the following values based on the interaction pattern:
+
+        - ghosted: the assistant sent a message and the user hasn't replied for a long time  
+        - unreplied_question: the assistant asked a question that hasn't been answered  
+        - soft_closure: the assistant ended the chat with a reflective or conclusive message  
+        - intro_only: the thread contains only an initial user message and no meaningful back-and-forth
+
+        Output ONLY one of these values with no formatting or explanation.
+
+        Conversation:
+        ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}`;
+        const { choices } = await openai.chat.completions.create({
+            model: 'o4-mini',
+            messages: [{ role: 'system', content: 'You are a conversation analyzer.' }, { role: 'user', content: prompt }],
+            max_completion_tokens: 100,
+            // temperature: 0.3,
+        });
+        const lastInteractionType = choices[0].message.content?.trim();
+        if (lastInteractionType) {
+            // update the thread with the last interaction type
+            const { error: updateError } = await supabase
+                .from('threads')
+                .update({ last_interaction_type: lastInteractionType })
+                .eq('id', threadId);
+            if (updateError) {
+                throw new QueryError('Error updating last interaction type', updateError);
+            }
+            logger.info(`Updated last interaction type for thread ID: ${threadId} - Type: ${lastInteractionType}`);
+        }
+    } catch (error) {
+        logger.error(`Error updating last interaction type for thread ID ${threadId}: ${error}`);
     }
 }
 
@@ -702,7 +761,7 @@ async function maybeSummarize(threadId: string) {
             .gt('created_at', mem?.last_summary_at || '1970-01-01T00:00:00Z')
             .order('created_at', { ascending: true })
             .limit(8); // last 8 messages to summarize
-        
+
         // build the summarization prompt
         const prompt = buildSummarizationPrompt(msgs || [], mem?.summary || '').trim();
 
@@ -712,7 +771,7 @@ async function maybeSummarize(threadId: string) {
             max_completion_tokens: 500,
             // temperature: 0.3,
         });
-        
+
         // update the thread memory with the new summary
         const newSummary = choices[0].message.content?.trim() || '';
         if (newSummary) {
@@ -788,7 +847,7 @@ export async function softDeleteMessages({
     threadIds,
     userId
 }: {
-        threadIds: string[],
+    threadIds: string[],
     userId: string
 }) {
     try {
