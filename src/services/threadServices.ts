@@ -554,7 +554,7 @@ export async function streamToOpenAI({
     await endBroadcast(threadId);
 
     // Call summarization
-    await maybeSummarize(threadId)
+    await summarizeThread(threadId)
     // Call title generation
     await generateConversationTitle(threadId);
     // Update the last interaction type in the thread
@@ -604,42 +604,29 @@ function buildSummarizationPrompt(messages: Array<{ role: Role, content: string 
 
 async function generateConversationTitle(threadId: string) {
     try {
-        // check if thread already has a title
-        const { data: thread, error: threadError } = await supabase
-            .from('threads')
-            .select('title')
-            .eq('id', threadId)
-            .single();
-        if (threadError && threadError.code !== 'PGRST116') {
-            throw new QueryError('Error fetching thread for title generation', threadError);
-        }
-        // if (thread && thread.title) {
-        //     logger.info(`Thread ${threadId} already has a title: ${thread.title}`);
-        //     return;
-        // }
-        console.log(`Generating title for thread ID: ${threadId}`);
-
-        // fetch 5 user+assistant messages excluding the system message
+        // fetch last 10 messages
         const { data: messages, error: messagesError } = await supabase
             .from('messages')
             .select('role, content')
             .eq('fk_thread_id', threadId)
             .in('role', ['user', 'assistant'])
             .is('deleted_at', null)
-            .order('created_at', { ascending: true })
-            .limit(5);
+            .order('created_at', { ascending: false })
+            .limit(10);
 
         if (messagesError && messagesError.code !== 'PGRST116') {
-            throw new QueryError('Error fetching messages for title generation', messagesError);
+            logger.error('Error fetching messages for title generation', messagesError);
+            return
         }
-        // if messages are not >= 5, return
-        if (!messages || messages.length < 5) {
+        const count = messages?.length || 0;
+        // if messages are less than 5, return
+        if (!messages || count < 5) {
             logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
             return;
         }
 
         // if the number of messages is not a multiple of 5,return
-        if (messages.length % 5 !== 0) {
+        if (count >= 10 && count % 10 !== 0) {
             logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
             return;
         }
@@ -685,9 +672,10 @@ async function updateLastInteractionType(threadId: string) {
             .in('status', ['completed'])
             .in('role', ['user', 'assistant'])
             .order('created_at', { ascending: false })
-            .limit(4);
+            .limit(6);
         if (messagesError && messagesError.code !== 'PGRST116') {
-            throw new QueryError('Error fetching messages for last interaction type', messagesError);
+            logger.error('Error fetching messages for last interaction type', messagesError);
+            return;
         }
         if (!messages || messages.length < 2) {
             logger.info(`Thread ${threadId} has less than 2 messages, skipping last interaction type update`);
@@ -720,7 +708,8 @@ async function updateLastInteractionType(threadId: string) {
                 .update({ last_interaction_type: lastInteractionType })
                 .eq('id', threadId);
             if (updateError) {
-                throw new QueryError('Error updating last interaction type', updateError);
+                logger.error('Error updating last interaction type', updateError);
+                return
             }
             logger.info(`Updated last interaction type for thread ID: ${threadId} - Type: ${lastInteractionType}`);
         }
@@ -729,9 +718,8 @@ async function updateLastInteractionType(threadId: string) {
     }
 }
 
-async function maybeSummarize(threadId: string) {
+async function summarizeThread(threadId: string) {
     try {
-        logger.info(`Summarize thread: ${threadId}`);
         // count the last messages with 'role' = 'assistant' and 'status' = 'completed'
         const { data: count, error: countError } = await supabase.rpc('count_new_assistant_msgs', { p_thread: threadId });
         if (countError && countError.code !== 'PGRST116') {

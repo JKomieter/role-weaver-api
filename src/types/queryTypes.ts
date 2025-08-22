@@ -121,4 +121,6 @@ export interface Lore {
     created_at: string;
     time_to_consume: number;
     key: string | null;
+    featured: boolean;
+    caption: string;
 }
