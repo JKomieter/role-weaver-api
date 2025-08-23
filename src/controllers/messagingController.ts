@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import supabase from "../db/client";
 import { render } from "@react-email/render";
-import StripeWelcomeEmail from "../emails/Test";
+import { WaitlistEmail } from "../emails/waitlist";
 import { Resend } from "resend";
 import {config} from "dotenv"
 config()
@@ -17,14 +17,16 @@ export async function waitlist(req: Request, res: Response, next: NextFunction) 
             });
 
         // send confirmation email
-        const html = await render(StripeWelcomeEmail());
+        const html = await render(WaitlistEmail({
+            email, 
+        }));
         const { data, error } = await resend.emails.send({
-            from: "joelkomieter5@gmail.com",
+            from: "Role Weaver <info@weaververse.com>",
             to: [email],
-            subject: "hello world",
+            subject: "Your Place is Secured in Weaververse",
             html
         });
-        console.log(data, error);
+        console.log(data, error)
         res.status(200).json({
             message: 'Successfully added to waitlist',
         });

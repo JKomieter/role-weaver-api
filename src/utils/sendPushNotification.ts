@@ -1,5 +1,6 @@
 import fetch from 'node-fetch';
 import {config} from 'dotenv';
+import logger from '../config/logger';
 
 config()
 
@@ -31,14 +32,14 @@ async function sendPushNotification({
             contents: { en: contents },
             included_segments,
             ios_attachments: {
-                onesignal_logo: 'https://avatars.githubusercontent.com/u/11823027?s=200&v=4'
+                onesignal_logo: 'https://acaqzbtxrwoozsgosvzm.supabase.co/storage/v1/object/public/rw/RW%201%20(1).webp'
             },
-            big_picture: 'https://avatars.githubusercontent.com/u/11823027?s=200&v=4'
+            big_picture: 'https://acaqzbtxrwoozsgosvzm.supabase.co/storage/v1/object/public/rw/RW%201%20(1).webp'
         }),
     });
 
     const data = await response.json();
-    console.log(data);
+    logger.info(`Push notification sent: ${JSON.stringify(data)}`);
 }
 
 export default sendPushNotification;
