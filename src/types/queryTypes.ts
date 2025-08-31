@@ -85,18 +85,17 @@ export interface Challenge {
         failure: string;
     }
     is_pro: boolean;
-    reward_fk_lore_id: string | null;
+    fk_success_lore_id: string | null;
+    fk_failure_lore_id: string | null;
+    thumbnail_url: string;
 }
 
-export interface UserChallenge {
+export interface ChallengeAttempt {
     id: string;
     fk_user_id: string;
     fk_challenge_id: string;
-    last_input: string | null;
-    started_at: string;
-    completed_at: string | null;
+    created_at: string | null;
     result: 'success' | 'failure' | null;
-    updated_at: string | null;
 }
 
 export interface CaseHistory {
@@ -122,5 +121,12 @@ export interface Lore {
     time_to_consume: number;
     key: string | null;
     featured: boolean;
-    caption: string;
+    description: string;
+}
+
+export interface Rapport {
+    id: string;
+    fk_user_id: string;
+    fk_character_id: string;
+    score: number;
 }

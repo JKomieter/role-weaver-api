@@ -18,8 +18,6 @@ export default async function protect(req: Request, res: Response, next: NextFun
         // attach user to request
         res.locals.userId = user.id;
         res.locals.userEmail = user.email;
-        console.log(`Authenticated user: ${user.email} with ID: ${user.id}`);
-        console.log(`User is going to access: ${req.originalUrl}`);
 
         // Log the authentication event to Sentry
         Sentry.addBreadcrumb({

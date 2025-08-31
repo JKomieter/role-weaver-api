@@ -1,5 +1,6 @@
+import logger from "../config/logger";
 import supabase from "../db/client";
-import { Challenge, ProphecyRebuild, RedactedDossier, SystemBreach, UserChallenge } from "../types/queryTypes";
+import { Challenge, ChallengeAttempt } from "../types/queryTypes";
 
 
 export async function selectChallenge(id: string) {
@@ -19,19 +20,18 @@ export async function selectChallenge(id: string) {
     }
 }
 
-export async function selectUserChallenge({
+export async function selectChallengeAttempt({
     userId, challengeId
-}: { userId: string, challengeId: string }): Promise<UserChallenge | null> {
+}: { userId: string, challengeId: string }): Promise<ChallengeAttempt | null> {
     try {
-        console.log(`Fetching user challenge for userId: ${userId}, challengeId: ${challengeId}`);
         const { data, error } = await supabase
-            .from('user_challenges')
+            .from('challenge_attempts')
             .select('*')
             .eq('fk_user_id', userId)
             .eq('fk_challenge_id', challengeId)
             .single();
         if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
-            throw new Error(`Error fetching user challenge: ${error.message}`);
+            throw new Error(`Error fetching challenge attempts: ${error.message}`);
         }
         return data || null;
     } catch (error) {
@@ -39,62 +39,26 @@ export async function selectUserChallenge({
     }
 }
 
-export async function insertUserChallenge({
-    userId,
-    challengeId,
-}: {
-    userId: string,
-    challengeId: string,
-}) {
-    try {
-        const { data, error } = await supabase
-            .from('user_challenges')
-            .insert({
-                fk_user_id: userId,
-                fk_challenge_id: challengeId,
-                started_at: new Date().toISOString(),
-            })
-            .select('id')
-            .single();
-        if (error) {
-            throw new Error(`Error inserting user challenge: ${error.message}`);
-        }
-        return data.id as string;
-    } catch (error) {
-        throw error;
-    }
-}
-
-export async function updateUserChallenge({
-    userChallengeId,
+export async function insertChallengeAttempt({
     userId,
     challengeId,
     isCorrect
 }: {
-    userChallengeId: string,
     userId: string,
     challengeId: string,
     isCorrect: boolean
 }) {
     try {
-        const { data, error } = await supabase
-            .from('user_challenges')
-            .update({
-                updated_at: new Date().toISOString(),
+        const {error} = await supabase
+            .from('challenge_attempts')
+            .upsert({
+                fk_user_id: userId,
+                fk_challenge_id: challengeId,
                 result: isCorrect ? 'success' : 'failure',
-                ...(isCorrect ? {
-                    completed_at: new Date().toISOString()
-                } : {})
-            })
-            .eq('id', userChallengeId)
-            .eq('fk_user_id', userId)
-            .eq('fk_challenge_id', challengeId)
-            .select('*')
-            .single();
+            }, { onConflict: "fk_user_id', 'fk_challenge_id" });
         if (error) {
-            throw new Error(`Error updating user challenge: ${error.message}`);
+            throw new Error(`Error inserting challenge attempt: ${error.message}`);
         }
-        return data;
     } catch (error) {
         throw error;
     }
@@ -114,17 +78,63 @@ export async function selectAllChallenges() {
     }
 }
 
-export async function selectAllUserChallenges({userId}: { userId: string }) {
+export async function selectAllChallengeAttempts({ userId }: { userId: string }) {
     try {
         const { data, error } = await supabase
-            .from('user_challenges')
+            .from('challenge_attempts')
             .select('*')
             .eq('fk_user_id', userId);
         if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
-            throw new Error(`Error fetching user challenges: ${error.message}`);
+            throw new Error(`Error fetching challenge attemptss: ${error.message}`);
         }
-        return (data || []) as unknown as UserChallenge[];
+        return (data || []) as unknown as ChallengeAttempt[];
     } catch (error) {
         throw error;
+    }
+}
+
+export async function updateRapport({
+    isCorrect,
+    userId,
+    characterId
+}: {
+    isCorrect: boolean,
+    userId: string,
+    characterId: string
+}) {
+    try {
+        // get the current rapport score
+        const { data: rapportData, error: rapportError } = await supabase
+            .from('rapports')
+            .select('id, score')
+            .eq('fk_user_id', userId)
+            .eq('fk_character_id', characterId)
+            .single();
+        if (rapportError && rapportError.code === 'PGRST116') { // PGRST116 means no data found
+            // create a new rapport entry
+            await supabase
+                .from('rapports')
+                .insert({
+                    fk_user_id: userId,
+                    fk_character_id: characterId,
+                    score: isCorrect ? 1 : -1
+                });
+            return;
+        } else if (rapportError) {
+            throw new Error(`Error fetching rapport: ${rapportError.message}`);
+        }
+
+        // update the rapport score
+        // increase by 1 if correct, decrease by 1 if incorrect
+        // 2 >= score >= -2
+        const newScore = Math.max(-2, Math.min(2, (rapportData?.score || 0) + (isCorrect ? 1 : -1)));
+        await supabase
+            .from('rapports')
+            .update({ score: newScore })
+            .eq('fk_user_id', userId)
+            .eq('fk_character_id', characterId)
+
+    } catch (error) {
+        logger.error('Error updating rapport:', error);
     }
 }

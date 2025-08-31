@@ -18,9 +18,10 @@ import {
 
 interface WaitlistEmailProps {
     email: string;
+    name: string;
 }
 
-export const WaitlistEmail = ({ email }: WaitlistEmailProps) => {
+export const WaitlistEmail = ({ email, name }: WaitlistEmailProps) => {
     return (
         <Html>
             <Head />
@@ -68,7 +69,8 @@ export const WaitlistEmail = ({ email }: WaitlistEmailProps) => {
 }
 
 WaitlistEmail.PreviewProps = {
-    email: "komieterj@gmail.com"
+    email: "komieterj@gmail.com",
+    name: "Erik"
 }
 
 export default WaitlistEmail;

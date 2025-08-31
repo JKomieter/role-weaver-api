@@ -10,7 +10,7 @@ const resend = new Resend(process.env.RESEND_API_KEY!);
 
 export async function waitlist(req: Request, res: Response, next: NextFunction) {
     try {
-        const { email } = req.body;
+        const { email, name } = req.body;
         await supabase.from('waitlist')
             .insert({
                 email,
@@ -19,6 +19,7 @@ export async function waitlist(req: Request, res: Response, next: NextFunction) 
         // send confirmation email
         const html = await render(WaitlistEmail({
             email, 
+            name
         }));
         const { data, error } = await resend.emails.send({
             from: "Role Weaver <info@weaververse.com>",

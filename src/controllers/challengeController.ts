@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { insertUserChallenge, selectAllChallenges, selectAllUserChallenges, selectChallenge, selectUserChallenge, updateUserChallenge } from '../services/challengeServices';
+import { insertChallengeAttempt, selectAllChallengeAttempts, selectAllChallenges, selectChallenge, selectChallengeAttempt, updateRapport } from '../services/challengeServices';
 
 export async function getChallenge(req: Request, res: Response, next: NextFunction) {
     try {
@@ -11,15 +11,15 @@ export async function getChallenge(req: Request, res: Response, next: NextFuncti
     }
 }
 
-export async function getUserChallenge(req: Request, res: Response, next: NextFunction) {
+export async function getChallengeAttempt(req: Request, res: Response, next: NextFunction) {
     try {
         const userId = res.locals.userId;
         const { id } = req.params;
-        const userChallenge = await selectUserChallenge({
+        const challengeAttempt = await selectChallengeAttempt({
             userId,
             challengeId: id
         });
-        res.status(200).json({ userChallenge });
+        res.status(200).json({ challengeAttempt });
     } catch (error) {
         next(error);
     }
@@ -29,33 +29,21 @@ export async function answerChallenge(req: Request, res: Response, next: NextFun
     try {
         const { id } = req.params;
         const userId = res.locals.userId;
-        const { isCorrect } = req.body;
-
-        // Try to find existing user challenge
-        let userChallenge = await selectUserChallenge({
-            userId,
-            challengeId: id
-        });
-
-        let userChallengeId: string;
-        if (!userChallenge) {
-            // Create if not found
-            userChallengeId = await insertUserChallenge({
-                userId,
-                challengeId: id,
-            });
-        } else {
-            userChallengeId = userChallenge.id;
-        }
-
-        await updateUserChallenge({
-            userChallengeId,
+        const { isCorrect, characterId } = req.body;
+        
+        await insertChallengeAttempt({
             userId,
             challengeId: id,
             isCorrect
         });
 
         res.status(200).json({ message: 'Challenge answer submitted successfully' });
+
+        await updateRapport({
+            userId,
+            characterId,
+            isCorrect
+        })
     } catch (error) {
         next(error);
     }
@@ -70,11 +58,11 @@ export async function getAllChallenges(req: Request, res: Response, next: NextFu
     }
 }
 
-export async function getUserChallenges(req: Request, res: Response, next: NextFunction) {
+export async function getChallengeAttempts(req: Request, res: Response, next: NextFunction) {
     try {
         const userId = res.locals.userId;
-        const userChallenges = await selectAllUserChallenges({userId});
-        res.status(200).json({ userChallenges });
+        const challengeAttempts = await selectAllChallengeAttempts({ userId });
+        res.status(200).json({ challengeAttempts });
     } catch (error) {
         next(error);
     }

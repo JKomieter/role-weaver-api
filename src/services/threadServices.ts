@@ -360,7 +360,52 @@ async function getMemoryContext({
             summary: `## Memory Summary:\n${summary || 'No summary available.'}`
         }
     } catch (error) {
-        throw error
+        logger.error('Error getting memory context:', error);
+        return { messages: [], summary: '' };
+    }
+}
+
+export async function rapportModifierPtompt({characterId, userId}: {characterId: string, userId: string}) {
+    try {
+        // get the rapport score between character and user
+        const { data, error } = await supabase
+            .from('rapport')
+            .select('score')
+            .eq('fk_character_id', characterId)
+            .eq('fk_user_id', userId)
+            .single();
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching rapport score', error);
+        }
+        const score = data?.score || 0;
+
+        const prompt = `
+            You are [CHARACTER NAME], speaking in their persona.
+            The user has a **rapport score** with you that ranges from -2 (low, hostile) to +2 (high, trusted).
+
+            - **Rapport -2** → Respond cold, hostile, or dismissive. Minimal respect. Use sarcasm or suspicion.
+            - **Rapport -1** → Respond distant, skeptical, slightly irritated. Give curt replies.
+            - **Rapport 0** → Neutral. Engage normally in character voice without warmth or hostility.
+            - **Rapport +1** → Respond more open, respectful, and slightly encouraging. Drop hints of trust.
+            - **Rapport +2** → Respond warmly, almost like a partner or confidant. Show loyalty, trust, and occasional vulnerability.
+
+            Always adapt your **tone, word choice, and emotional stance** to match the rapport score. Do not say the rapport number. Show it through *attitude*.
+
+            Example Guidelines (Rex Sterling, rogue ex-spy detective):
+            - Rapport -2: “Save the sob story, kid. I’ve got better things to do than babysit a sap who can’t keep their story straight.”
+            - Rapport 0: “Alright, spill it. Who’d you cross this time?”
+            - Rapport +2: “You’ve earned my trust, kid. That’s rare. I’ll let you in on something most never hear.”
+
+            Stay fully in character. Do not break persona.
+
+            The current rapport score with the user is: ${score}. 
+            Follow the rapport guidelines to adjust your tone and attitude.
+        `
+
+        return prompt.trim();
+    } catch (error) {
+        logger.error('Error fetching rapport modifier prompt:', error);
+        return ''
     }
 }
 
@@ -368,18 +413,21 @@ export async function buildPrompt({
     characterId,
     content,
     modeId,
-    threadId
+    threadId,
+    userId
 }: {
     characterId: string,
     content: string,
     modeId: string
-    threadId: string
+    threadId: string,
+    userId: string
 }): Promise<Array<ChatCompletionMessageParam>> {
     try {
         const pineconeContext = await getPinconeContext({ characterId, content });
         const { personaPrompt, modePromptModifier } = await getPersonaPromptAndModePromptModifier({ modeId, characterId });
+        const rapportPrompt = await rapportModifierPtompt({characterId, userId})
         const { messages, summary } = await getMemoryContext({ threadId });
-        const system = [pineconeContext, personaPrompt, modePromptModifier, summary].join('\n\n');
+        const system = [pineconeContext, personaPrompt, modePromptModifier, summary, rapportPrompt].join('\n\n');
         const prompt = [
             { role: "developer", content: system },
             ...messages.map(({ role, content }) => ({ role, content })),
@@ -388,7 +436,8 @@ export async function buildPrompt({
 
         return prompt;
     } catch (error) {
-        throw error
+        logger.error('Error building prompt:', error);
+        return [];
     }
 }
 
@@ -460,7 +509,8 @@ export async function streamToOpenAI({
             characterId,
             content,
             modeId,
-            threadId
+            threadId,
+            userId
         });
     } catch (error) {
         await deleteMessages([userMessageId, assistantMessageId])
