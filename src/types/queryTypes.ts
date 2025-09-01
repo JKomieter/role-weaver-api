@@ -85,8 +85,7 @@ export interface Challenge {
         failure: string;
     }
     is_pro: boolean;
-    fk_success_lore_id: string | null;
-    fk_failure_lore_id: string | null;
+    fk_lore_id: string | null;
     thumbnail_url: string;
 }
 
@@ -95,6 +94,7 @@ export interface ChallengeAttempt {
     fk_user_id: string;
     fk_challenge_id: string;
     created_at: string | null;
+    updated_at: string | null;
     result: 'success' | 'failure' | null;
 }
 

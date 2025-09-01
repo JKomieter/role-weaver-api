@@ -56,6 +56,7 @@ export async function insertChallengeAttempt({
                 fk_user_id: userId,
                 fk_challenge_id: challengeId,
                 result: isCorrect ? 'success' : 'failure',
+                updated_at: new Date().toISOString()
             });
         if (error) {
             throw new QueryError('Error inserting challenge attempt', error);
