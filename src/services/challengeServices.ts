@@ -1,5 +1,6 @@
 import logger from "../config/logger";
 import supabase from "../db/client";
+import { QueryError } from "../middleware/errorHandler";
 import { Challenge, ChallengeAttempt } from "../types/queryTypes";
 
 
@@ -11,7 +12,7 @@ export async function selectChallenge(id: string) {
             .eq('id', id)
             .single();
         if (error) {
-            throw new Error(`Error fetching challenge with ID ${id}: ${error.message}`);
+            throw new QueryError('Error fetching challenge', error);
         }
         return data as unknown as Challenge;
     } catch (error) {
@@ -31,7 +32,7 @@ export async function selectChallengeAttempt({
             .eq('fk_challenge_id', challengeId)
             .single();
         if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
-            throw new Error(`Error fetching challenge attempts: ${error.message}`);
+            throw new QueryError('Error fetching challenge attempt', error);
         }
         return data || null;
     } catch (error) {
@@ -55,9 +56,9 @@ export async function insertChallengeAttempt({
                 fk_user_id: userId,
                 fk_challenge_id: challengeId,
                 result: isCorrect ? 'success' : 'failure',
-            }, { onConflict: "fk_user_id', 'fk_challenge_id" });
+            });
         if (error) {
-            throw new Error(`Error inserting challenge attempt: ${error.message}`);
+            throw new QueryError('Error inserting challenge attempt', error);
         }
     } catch (error) {
         throw error;
@@ -70,7 +71,7 @@ export async function selectAllChallenges() {
             .from('challenges')
             .select('*');
         if (error) {
-            throw new Error(`Error fetching all challenges: ${error.message}`);
+            throw new QueryError('Error fetching challenges', error);
         }
         return data as unknown as Challenge[];
     } catch (error) {
@@ -85,7 +86,7 @@ export async function selectAllChallengeAttempts({ userId }: { userId: string })
             .select('*')
             .eq('fk_user_id', userId);
         if (error && error.code !== 'PGRST116') { // PGRST116 means no data found
-            throw new Error(`Error fetching challenge attemptss: ${error.message}`);
+            throw new QueryError('Error fetching challenge attempts', error);
         }
         return (data || []) as unknown as ChallengeAttempt[];
     } catch (error) {
@@ -121,7 +122,7 @@ export async function updateRapport({
                 });
             return;
         } else if (rapportError) {
-            throw new Error(`Error fetching rapport: ${rapportError.message}`);
+            throw new QueryError('Error fetching rapport', rapportError);
         }
 
         // update the rapport score

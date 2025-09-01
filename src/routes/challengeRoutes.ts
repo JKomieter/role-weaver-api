@@ -33,6 +33,7 @@ challengeRouter.post(
     '/:id/answer',
     param('id').isUUID(),
     body('isCorrect').isBoolean(),
+    body("characterId").isUUID(),
     answerChallenge
 );
 

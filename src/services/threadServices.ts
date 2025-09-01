@@ -369,7 +369,7 @@ export async function rapportModifierPtompt({characterId, userId}: {characterId:
     try {
         // get the rapport score between character and user
         const { data, error } = await supabase
-            .from('rapport')
+            .from('rapports')
             .select('score')
             .eq('fk_character_id', characterId)
             .eq('fk_user_id', userId)
@@ -390,11 +390,6 @@ export async function rapportModifierPtompt({characterId, userId}: {characterId:
             - **Rapport +2** → Respond warmly, almost like a partner or confidant. Show loyalty, trust, and occasional vulnerability.
 
             Always adapt your **tone, word choice, and emotional stance** to match the rapport score. Do not say the rapport number. Show it through *attitude*.
-
-            Example Guidelines (Rex Sterling, rogue ex-spy detective):
-            - Rapport -2: “Save the sob story, kid. I’ve got better things to do than babysit a sap who can’t keep their story straight.”
-            - Rapport 0: “Alright, spill it. Who’d you cross this time?”
-            - Rapport +2: “You’ve earned my trust, kid. That’s rare. I’ll let you in on something most never hear.”
 
             Stay fully in character. Do not break persona.
 

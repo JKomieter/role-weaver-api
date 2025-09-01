@@ -89,7 +89,7 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
   const isDevEnvironment = envConfig.nodeEnv === 'development';
 
   // Extract database error details if present
-  const dbErrorDetails = isAppError && error.originalError ? {
+  const errorDetails = isAppError && error.originalError ? {
     message: error.originalError.message,
     code: error.originalError.code,
     hint: error.originalError.hint,
@@ -105,7 +105,7 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
     url: req.url,
     statusCode,
     isOperational: isAppError ? error.isOperational : false,
-    ...(dbErrorDetails && isDevEnvironment && { dbError: dbErrorDetails }),
+    ...(errorDetails && isDevEnvironment && { dbError: errorDetails }),
   });
 
   // Only include stack traces and DB error details in development
@@ -114,11 +114,7 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
     success: false,
     error: error.message,
     ...(isDevEnvironment && {
-      message: error.message,
-      name: error.name,
-      stack: error.stack,
-      errorType: error.constructor?.name,
-      ...(dbErrorDetails && { dbError: dbErrorDetails }),
+      ...(errorDetails),
     }),
 
   });
