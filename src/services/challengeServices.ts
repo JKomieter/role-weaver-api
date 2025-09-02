@@ -17,7 +17,6 @@ export async function selectChallenge(id: string) {
         return data as unknown as Challenge;
     } catch (error) {
         throw error;
-
     }
 }
 

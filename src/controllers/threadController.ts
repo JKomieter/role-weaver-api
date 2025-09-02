@@ -70,9 +70,10 @@ export async function send(req: Request, res: Response, next: NextFunction) {
         // check if user has sending rights
         const canUserSend = await canSend(userId)
         if (!canUserSend) {
-            return res.status(403).json({
+            res.status(403).json({
                 error: 'Daily quota exceeded'
             });
+            return;
         }
 
         // create a thread if it doesn't exist

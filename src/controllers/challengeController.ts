@@ -5,9 +5,13 @@ export async function getChallenge(req: Request, res: Response, next: NextFuncti
     try {
         const { id } = req.params;
         const challenge = await selectChallenge(id);
+        if (!challenge) {
+            res.status(404).json({ error: "Challenge not found" });
+            return;
+        }
         res.status(200).json({ challenge });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);
     }
 }
 

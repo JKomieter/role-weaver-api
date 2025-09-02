@@ -108,7 +108,8 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
     ...(errorDetails && isDevEnvironment && { dbError: errorDetails }),
   });
 
-  // Only include stack traces and DB error details in development
+  // If Sentry is configured, capture the error
+  Sentry.captureException(error);
 
   res.status(statusCode).json({
     success: false,
@@ -119,8 +120,6 @@ export default function errorHandler(error: any, req: Request, res: Response, ne
 
   });
 
-  // If Sentry is configured, capture the error
-  Sentry.captureException(error);
 
   // Optionally handle non-operational errors in production
   if (!isAppError && !isDevEnvironment) {
