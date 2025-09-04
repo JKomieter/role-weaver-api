@@ -10,7 +10,7 @@ export async function getLore(req: Request, res: Response, next:NextFunction) {
         const lore = await selectLore(id);
         return res.status(200).json({ lore });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
         
     }
 }
@@ -26,7 +26,7 @@ export async function getLoreVideoPresignedUrl(req: Request, res: Response, next
         const videoUrl = await getVideoPresignedUrl(key);
         return res.status(200).json({ videoUrl });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -35,7 +35,7 @@ export async function getAllLores(req: Request, res: Response, next: NextFunctio
         const lores = await selectAllLores()
         return res.status(200).json({ lores });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -65,7 +65,7 @@ export async function incrementLoreViews(req: Request, res: Response, next: Next
         }
         return views + 1;
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
         
     }
 }

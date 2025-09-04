@@ -23,13 +23,14 @@ export async function getThread(req: Request, res: Response, next: NextFunction)
             messages
         });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
-export async function threadChatStream(req: Request, res: Response, next: NextFunction) {
+export async function threadChatStream(req: Request, res: Response) {
     try {
         const { threadId } = req.params;
+        if (res.headersSent) return;
         // SSE headers
         res.set({
             'Content-Type': 'text/event-stream',
@@ -56,8 +57,10 @@ export async function threadChatStream(req: Request, res: Response, next: NextFu
                 clients.delete(threadId);
             }
         });
+        return;
     } catch (error) {
-        next(error);
+        logger.error('Error in threadChatStream:', error);
+        try { res.end(); } catch { }
     }
 }
 
@@ -122,8 +125,9 @@ export async function send(req: Request, res: Response, next: NextFunction) {
             characterId,
             modeId
         })
+        return;
     } catch (error) {
-        next(error);
+        if (!res.headersSent) if (!res.headersSent) next(error);;
     }
 }
 
@@ -136,7 +140,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
         const isPro = await isUserPro(res.locals.userId);
         const modePro = await isModePro(modeId);
         if (modePro && !isPro) {
-            res.status(402).json({
+            res.status(402).json({ 
                 error: 'Mode is pro and user is not pro'
             });
             return;
@@ -163,7 +167,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
             message: 'Mode updated successfully',
         });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -177,8 +181,9 @@ export async function deleteMessage(req: Request, res: Response, next: NextFunct
             threadId,
         });
         res.status(204).send();
+        return;
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -198,13 +203,13 @@ export async function reportIssue(req: Request, res: Response, next: NextFunctio
                 fk_message_id: messageId
             })
 
-        logger.info(`Issue reported by user ${userId} for thread ${threadId}: ${category}, ${deviceInfo}, ${comment}, messageId: ${messageId}`);
         res.status(200).json({
             message: 'Issue reported successfully',
             threadId
         });
+        return;
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -227,7 +232,7 @@ export async function clearConversation(req: Request, res: Response, next: NextF
         });
 
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -246,7 +251,7 @@ export async function deleteThreads(req: Request, res: Response, next: NextFunct
             message: 'Threads deleted successfully',
         });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -266,7 +271,7 @@ export async function getThreads(req: Request, res: Response, next: NextFunction
         
         res.status(200).json(threads);
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -285,7 +290,7 @@ export async function pinThreads(req: Request, res: Response, next: NextFunction
 
         res.status(200).json({ message: 'Threads pinned successfully' });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -316,7 +321,7 @@ export async function clearChatHistory(req: Request, res: Response, next: NextFu
 
         res.status(200).json({ message: 'Chat history cleared successfully' });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -337,6 +342,6 @@ export async function requestExportAllChats(req: Request, res: Response, next: N
         console.log(`Chat export requested for user ${userId}, export ID: ${data.id}`);
         res.status(200).json({ exportId: data.id });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }

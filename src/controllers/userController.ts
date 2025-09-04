@@ -12,7 +12,7 @@ export async function dailyQuota(req: Request, res: Response, next: NextFunction
             dailyQuotaLeft
         });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -22,7 +22,7 @@ export async function getBoosts(req: Request, res: Response, next: NextFunction)
         const boosts = await getUserBoosts(userId);
         res.status(200).json(boosts);
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 

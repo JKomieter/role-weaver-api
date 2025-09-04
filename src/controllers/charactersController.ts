@@ -7,7 +7,7 @@ export async function getCharacters(req: Request, res: Response, next: NextFunct
     const characters = await selectAllCharacters()
     res.status(200).json({ characters });
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }
 
@@ -20,8 +20,9 @@ export async function getCharacter(req: Request, res: Response, next: NextFuncti
           return;
       }
       res.status(200).json({ character });
+      return;
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }
 
@@ -31,7 +32,7 @@ export async function characterCaseHistories(req: Request, res: Response, next: 
     const caseHistories = await selectCharacterCaseHistories(characterId);
     res.status(200).json({ caseHistories });
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }
 
@@ -41,7 +42,7 @@ export async function characterLores(req: Request, res: Response, next: NextFunc
     const lores = await selectCharacterLores(characterId);
     res.status(200).json({ lores });
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }
 
@@ -51,7 +52,7 @@ export async function characterChallenges(req: Request, res: Response, next: Nex
     const challenges = await selectCharacterChallenges(characterId);
     res.status(200).json({ challenges });
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }
 
@@ -60,6 +61,6 @@ export async function getAllCaseHistories(req: Request, res: Response, next: Nex
     const caseHistories = await selectAllCaseHistories();
     res.status(200).json({ caseHistories });
   } catch (error) {
-    next(error)
+    if (!res.headersSent) next(error);
   }
 }

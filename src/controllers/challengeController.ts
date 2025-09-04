@@ -11,7 +11,7 @@ export async function getChallenge(req: Request, res: Response, next: NextFuncti
         }
         res.status(200).json({ challenge });
     } catch (error) {
-        if (!res.headersSent) next(error);
+        if (!res.headersSent) if (!res.headersSent) next(error);;
     }
 }
 
@@ -25,7 +25,7 @@ export async function getChallengeAttempt(req: Request, res: Response, next: Nex
         });
         res.status(200).json({ challengeAttempt });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -49,7 +49,7 @@ export async function answerChallenge(req: Request, res: Response, next: NextFun
             isCorrect
         })
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -58,7 +58,7 @@ export async function getAllChallenges(req: Request, res: Response, next: NextFu
         const challenges = await selectAllChallenges();
         res.status(200).json({ challenges });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
 
@@ -68,6 +68,6 @@ export async function getChallengeAttempts(req: Request, res: Response, next: Ne
         const challengeAttempts = await selectAllChallengeAttempts({ userId });
         res.status(200).json({ challengeAttempts });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }

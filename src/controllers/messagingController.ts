@@ -11,27 +11,30 @@ const resend = new Resend(process.env.RESEND_API_KEY!);
 export async function waitlist(req: Request, res: Response, next: NextFunction) {
     try {
         const { email, name } = req.body;
-        await supabase.from('waitlist')
+        const {error} = await supabase.from('waitlist')
             .insert({
                 email,
+                name
             });
+        if (error) {
+            throw error;
+        }
 
         // send confirmation email
         const html = await render(WaitlistEmail({
             email, 
-            name
+            name: name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
         }));
-        const { data, error } = await resend.emails.send({
+        await resend.emails.send({
             from: "Role Weaver <info@weaververse.com>",
             to: [email],
             subject: "Your Place is Secured in Weaververse",
             html
         });
-        console.log(data, error)
         res.status(200).json({
             message: 'Successfully added to waitlist',
         });
     } catch (error) {
-        next(error);
+        if (!res.headersSent) next(error);;
     }
 }
