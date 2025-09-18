@@ -8,6 +8,8 @@ import supabase from "../db/client";
 import logger from "../config/logger";
 import sanitizeHtml from 'sanitize-html';
 
+const MAX_CLIENTS = 500;
+
 export async function getThread(req: Request, res: Response, next: NextFunction) {
     try {
         const { id } = req.params;
@@ -28,8 +30,19 @@ export async function getThread(req: Request, res: Response, next: NextFunction)
 }
 
 export async function threadChatStream(req: Request, res: Response) {
+    const { threadId } = req.params;
+
+    // Enforce max connection limit
+    let totalConnections = 0;
+    for (const set of clients.values()) {
+        totalConnections += set.size;
+    }
+    if (totalConnections >= MAX_CLIENTS) {
+        logger.warn(`Max SSE clients reached (${MAX_CLIENTS}). Rejecting new connection.`);
+        res.status(503).json({ error: 'Server busy. Try again later.' });
+        return;
+    }
     try {
-        const { threadId } = req.params;
         if (res.headersSent) return;
         // SSE headers
         res.set({
@@ -43,6 +56,7 @@ export async function threadChatStream(req: Request, res: Response) {
         const set = clients.get(threadId) || new Set<Response>();
         set.add(res);
         clients.set(threadId, set);
+        logger.info(`SSE clients for thread ${threadId}: ${set.size} (total threads: ${clients.size})`);
 
         // ping every 15 s so proxies keep it open
         const ping = setInterval(() => {
@@ -51,16 +65,37 @@ export async function threadChatStream(req: Request, res: Response) {
         }, 15_000);
 
         req.on('close', () => {
-            clearInterval(ping);
-            set.delete(res);
-            if (set.size === 0) {
-                clients.delete(threadId);
+            try {
+                clearInterval(ping);
+                set.delete(res);
+            } finally {
+                if (set.size === 0) {
+                    clients.delete(threadId);
+                }
             }
         });
         return;
     } catch (error) {
         logger.error('Error in threadChatStream:', error);
-        try { res.end(); } catch { }
+        try { 
+            res.end(); 
+        } catch { 
+            // Ignore errors during res.end()
+        } finally {
+            // Ensure the response is removed from the set and the set is deleted if empty
+            const set = clients.get(threadId);
+            if (set) {
+            set.delete(res);
+            if (set.size === 0) {
+                clients.delete(threadId);
+            }
+            }
+        }
+
+        // Periodically log the size of the clients map for monitoring
+        if (clients.size % 10 === 0) {
+            logger.info(`Clients map size: ${clients.size}`);
+        }
     }
 }
 

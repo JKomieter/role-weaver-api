@@ -490,7 +490,7 @@ export async function streamToOpenAI({
             threadId,
             evt: 'user_error',
             data: {
-                error: `Thread with ID ${threadId} does not exist`,
+                error: `Thread does not exist`,
                 characterId,
                 userId
             }
@@ -508,8 +508,14 @@ export async function streamToOpenAI({
             userId
         });
     } catch (error) {
-        await deleteMessages([userMessageId, assistantMessageId])
-        broadcastToClients({
+        try {
+            await deleteMessages([userMessageId, assistantMessageId]);
+        } catch (deleteError) {
+            logger.error(`Failed to delete messages for thread ID ${threadId}: ${deleteError}`);
+        }
+
+        try {
+            await broadcastToClients({
             threadId,
             evt: 'user_error',
             data: {
@@ -518,92 +524,139 @@ export async function streamToOpenAI({
                 userId,
                 ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
             }
-        });
-        throw error
+            });
+        } catch (broadcastError) {
+            logger.error(`Failed to broadcast error to clients for thread ID ${threadId}: ${broadcastError}`);
+        }
+
+        try {
+            const responses = clients.get(threadId);
+            if (responses) {
+            responses.forEach(res => {
+                try {
+                res.end();
+                } catch (err) {
+                logger.warn(`Failed to end SSE response for thread ${threadId}: ${err}`);
+                }
+            });
+            }
+            clients.delete(threadId);
+        } catch (clientError) {
+            logger.error(`Failed to remove clients for thread ID ${threadId}: ${clientError}`);
+        }
+
+        throw error;
     }
 
-    // Call OpenAI API to get the response stream
-    const responseStream = await openai.chat.completions.create({
-        model: 'gpt-4.1',
-        messages: [...prompt],
-        stream: true,
-        max_completion_tokens: 1000, // Adjust as needed
-        temperature: 0.7, // Adjust as needed
-    });
+    // Create an AbortController to handle timeouts
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000); // 30-second timeout
 
-    let isUserMessagesUpdated = false;
-    let aiResponse = ''
-    let tokenCount = 0;
-    const BATCH_SIZE = 10;
-    // Process the response stream
-    for await (const part of responseStream) {
-        try {
-            if (part.choices[0].delta.content) {
-                const delta = part.choices[0]?.delta?.content;
-                if (!delta) continue;
-                // Broadcast the delta to all connected clients
+    try {
+        // Call OpenAI API to get the response stream
+        const responseStream = await openai.chat.completions.create({
+            model: 'gpt-4.1',
+            messages: [...prompt],
+            stream: true,
+            max_completion_tokens: 1000, // Adjust as needed
+            temperature: 0.7, // Adjust as needed
+        }, {
+            signal: controller.signal // Pass the AbortController's signal
+        });
+
+        let isUserMessagesUpdated = false;
+        let aiResponse = '';
+        let tokenCount = 0;
+        const BATCH_SIZE = 30;
+
+        // Process the response stream
+        for await (const part of responseStream) {
+            try {
+                if (part.choices[0].delta.content) {
+                    const delta = part.choices[0]?.delta?.content;
+                    if (!delta) continue;
+                    // Broadcast the delta to all connected clients
+                    await broadcastToClients({
+                        threadId,
+                        evt: 'token',
+                        data: { content: delta, characterId, userId }
+                    });
+                    // Partial update of the AI message in the database
+                    aiResponse += delta;
+                    tokenCount++;
+                    if (tokenCount % BATCH_SIZE === 0) {
+                        await supabase
+                            .from('messages')
+                            .update({ content: aiResponse, status: 'typing' })
+                            .eq('id', assistantMessageId);
+                    }
+                    // Update the user message in the database
+                    if (!isUserMessagesUpdated) {
+                        await supabase
+                            .from('messages')
+                            .update({ status: 'completed' })
+                            .eq('id', userMessageId);
+                        isUserMessagesUpdated = true;
+                    }
+                }
+            } catch (error) {
+                // Broadcast error to clients
+                await deleteMessages([userMessageId, assistantMessageId])
                 await broadcastToClients({
                     threadId,
-                    evt: 'token',
-                    data: { content: delta, characterId, userId }
+                    evt: 'assistant_error',
+                    data: {
+                        error: 'Error processing response part',
+                        characterId,
+                        userId,
+                        ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
+                    }
                 });
-                // partial update of the AI message in the database
-                aiResponse += delta;
-                tokenCount++;
-                if (tokenCount % BATCH_SIZE === 0) {
-                    await supabase
-                        .from('messages')
-                        .update({ content: aiResponse, status: 'typing' })
-                        .eq('id', assistantMessageId);
-                }
-                // Update the user message in the database
-                if (!isUserMessagesUpdated) {
-                    await supabase
-                        .from('messages')
-                        .update({ status: 'completed' })
-                        .eq('id', userMessageId);
-                    isUserMessagesUpdated = true;
-                }
+                throw new OpenAIError('Error processing response part', error);
             }
-        } catch (error) {
-            // broadcast error to clients
-            await deleteMessages([userMessageId, assistantMessageId])
+        }
+
+        // Finalize the AI message in the database
+        if (assistantMessageId) {
+            await supabase
+                .from('messages')
+                .update({ content: aiResponse, status: 'completed' })
+                .eq('id', assistantMessageId);
+        }
+
+        // Update the thread's updated_at timestamp
+        await supabase
+            .from('threads')
+            .update({ updated_at: new Date().toISOString() })
+            .eq('id', threadId);
+
+        // End broadcast
+        await endBroadcast(threadId);
+
+        // Call summarization
+        await summarizeThread(threadId);
+        // Call title generation
+        await generateConversationTitle(threadId);
+        // Update the last interaction type in the thread
+        await updateLastInteractionType(threadId);
+    } catch (error) {
+        if (controller.signal.aborted) {
+            logger.error(`Stream aborted due to timeout for thread ID: ${threadId}`);
             await broadcastToClients({
                 threadId,
                 evt: 'assistant_error',
                 data: {
-                    error: 'Error processing response part',
+                    error: 'Response stream timed out',
                     characterId,
-                    userId,
-                    ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
+                    userId
                 }
             });
-            throw new OpenAIError('Error processing response part', error);
+        } else {
+            throw error;
         }
+    } finally {
+        clearTimeout(timeout); // Clear the timeout
     }
-    // Finalize the AI message in the database
-    if (assistantMessageId) {
-        await supabase
-            .from('messages')
-            .update({ content: aiResponse, status: 'completed' })
-            .eq('id', assistantMessageId);
-    }
-
-    // update the thread's updated_at timestamp
-    await supabase
-        .from('threads')
-        .update({ updated_at: new Date().toISOString() })
-        .eq('id', threadId);
-
-    // end broadcast
-    await endBroadcast(threadId);
-
-    // Call summarization
-    await summarizeThread(threadId)
-    // Call title generation
-    await generateConversationTitle(threadId);
-    // Update the last interaction type in the thread
-    await updateLastInteractionType(threadId);
 }
 
 
