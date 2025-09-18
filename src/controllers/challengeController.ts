@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { insertChallengeAttempt, selectAllChallengeAttempts, selectAllChallenges, selectChallenge, selectChallengeAttempt, updateRapport } from '../services/challengeServices';
+import { insertChallengeAttempt, selectAllChallengeAttempts, selectAllChallenges, selectChallenge, selectChallengeAttempt } from '../services/challengeServices';
 
 export async function getChallenge(req: Request, res: Response, next: NextFunction) {
     try {
@@ -33,21 +33,18 @@ export async function answerChallenge(req: Request, res: Response, next: NextFun
     try {
         const { id } = req.params;
         const userId = res.locals.userId;
-        const { isCorrect, characterId } = req.body;
         
         await insertChallengeAttempt({
             userId,
             challengeId: id,
-            isCorrect
         });
 
         res.status(200).json({ message: 'Challenge answer submitted successfully' });
 
-        await updateRapport({
-            userId,
-            characterId,
-            isCorrect
-        })
+        // await updateRapport({
+        //     userId,
+        //     characterId,
+        // })
     } catch (error) {
         if (!res.headersSent) next(error);;
     }

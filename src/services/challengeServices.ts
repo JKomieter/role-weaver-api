@@ -42,11 +42,9 @@ export async function selectChallengeAttempt({
 export async function insertChallengeAttempt({
     userId,
     challengeId,
-    isCorrect
 }: {
     userId: string,
     challengeId: string,
-    isCorrect: boolean
 }) {
     try {
         const {error} = await supabase
@@ -54,8 +52,6 @@ export async function insertChallengeAttempt({
             .upsert({
                 fk_user_id: userId,
                 fk_challenge_id: challengeId,
-                result: isCorrect ? 'success' : 'failure',
-                updated_at: new Date().toISOString()
             });
         if (error) {
             throw new QueryError('Error inserting challenge attempt', error);

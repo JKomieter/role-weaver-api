@@ -365,44 +365,44 @@ async function getMemoryContext({
     }
 }
 
-export async function rapportModifierPtompt({characterId, userId}: {characterId: string, userId: string}) {
-    try {
-        // get the rapport score between character and user
-        const { data, error } = await supabase
-            .from('rapports')
-            .select('score')
-            .eq('fk_character_id', characterId)
-            .eq('fk_user_id', userId)
-            .single();
-        if (error && error.code !== 'PGRST116') {
-            throw new QueryError('Error fetching rapport score', error);
-        }
-        const score = data?.score || 0;
+// export async function rapportModifierPtompt({characterId, userId}: {characterId: string, userId: string}) {
+//     try {
+//         // get the rapport score between character and user
+//         const { data, error } = await supabase
+//             .from('rapports')
+//             .select('score')
+//             .eq('fk_character_id', characterId)
+//             .eq('fk_user_id', userId)
+//             .single();
+//         if (error && error.code !== 'PGRST116') {
+//             throw new QueryError('Error fetching rapport score', error);
+//         }
+//         const score = data?.score || 0;
 
-        const prompt = `
-            You are [CHARACTER NAME], speaking in their persona.
-            The user has a **rapport score** with you that ranges from -2 (low, hostile) to +2 (high, trusted).
+//         const prompt = `
+//             You are [CHARACTER NAME], speaking in their persona.
+//             The user has a **rapport score** with you that ranges from -2 (low, hostile) to +2 (high, trusted).
 
-            - **Rapport -2** → Respond cold, hostile, or dismissive. Minimal respect. Use sarcasm or suspicion.
-            - **Rapport -1** → Respond distant, skeptical, slightly irritated. Give curt replies.
-            - **Rapport 0** → Neutral. Engage normally in character voice without warmth or hostility.
-            - **Rapport +1** → Respond more open, respectful, and slightly encouraging. Drop hints of trust.
-            - **Rapport +2** → Respond warmly, almost like a partner or confidant. Show loyalty, trust, and occasional vulnerability.
+//             - **Rapport -2** → Respond cold, hostile, or dismissive. Minimal respect. Use sarcasm or suspicion.
+//             - **Rapport -1** → Respond distant, skeptical, slightly irritated. Give curt replies.
+//             - **Rapport 0** → Neutral. Engage normally in character voice without warmth or hostility.
+//             - **Rapport +1** → Respond more open, respectful, and slightly encouraging. Drop hints of trust.
+//             - **Rapport +2** → Respond warmly, almost like a partner or confidant. Show loyalty, trust, and occasional vulnerability.
 
-            Always adapt your **tone, word choice, and emotional stance** to match the rapport score. Do not say the rapport number. Show it through *attitude*.
+//             Always adapt your **tone, word choice, and emotional stance** to match the rapport score. Do not say the rapport number. Show it through *attitude*.
 
-            Stay fully in character. Do not break persona.
+//             Stay fully in character. Do not break persona.
 
-            The current rapport score with the user is: ${score}. 
-            Follow the rapport guidelines to adjust your tone and attitude.
-        `
+//             The current rapport score with the user is: ${score}. 
+//             Follow the rapport guidelines to adjust your tone and attitude.
+//         `
 
-        return prompt.trim();
-    } catch (error) {
-        logger.error('Error fetching rapport modifier prompt:', error);
-        return ''
-    }
-}
+//         return prompt.trim();
+//     } catch (error) {
+//         logger.error('Error fetching rapport modifier prompt:', error);
+//         return ''
+//     }
+// }
 
 export async function buildPrompt({
     characterId,
@@ -420,9 +420,9 @@ export async function buildPrompt({
     try {
         const pineconeContext = await getPinconeContext({ characterId, content });
         const { personaPrompt, modePromptModifier } = await getPersonaPromptAndModePromptModifier({ modeId, characterId });
-        const rapportPrompt = await rapportModifierPtompt({characterId, userId})
+        // const rapportPrompt = await rapportModifierPtompt({characterId, userId})
         const { messages, summary } = await getMemoryContext({ threadId });
-        const system = [pineconeContext, personaPrompt, modePromptModifier, summary, rapportPrompt].join('\n\n');
+        const system = [pineconeContext, personaPrompt, modePromptModifier, summary].join('\n\n');
         const prompt = [
             { role: "developer", content: system },
             ...messages.map(({ role, content }) => ({ role, content })),
