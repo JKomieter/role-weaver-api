@@ -1,5 +1,10 @@
 import { NextFunction, Request, Response } from "express";
-import { canSend, hardDeleteThreadMemories, insertMessages, insertThread, resetThreadMemory, selectThread, selectThreadMessages, selectThreads, softClearConversation, softDeleteMessage, softDeleteMessages, softDeleteThreads, streamToOpenAI, updateThreadMode } from "../services/threadServices";
+import {
+    canSend, hardDeleteThreadMemories, insertMessages, insertThread,
+    resetThreadMemory, selectThread, selectThreadMessages, selectThreads,
+    softClearConversation, softDeleteMessage, softDeleteMessages, softDeleteThreads,
+    streamToOpenAI, updateThreadMode
+} from "../services/threadServices";
 import { MessageStatus, Role } from "../types/queryTypes";
 import clients from "../utils/clientsStore";
 import { isUserPro } from "../services/userServices";
@@ -77,18 +82,18 @@ export async function threadChatStream(req: Request, res: Response) {
         return;
     } catch (error) {
         logger.error('Error in threadChatStream:', error);
-        try { 
-            res.end(); 
-        } catch { 
+        try {
+            res.end();
+        } catch {
             // Ignore errors during res.end()
         } finally {
             // Ensure the response is removed from the set and the set is deleted if empty
             const set = clients.get(threadId);
             if (set) {
-            set.delete(res);
-            if (set.size === 0) {
-                clients.delete(threadId);
-            }
+                set.delete(res);
+                if (set.size === 0) {
+                    clients.delete(threadId);
+                }
             }
         }
 
@@ -175,7 +180,7 @@ export async function changeMode(req: Request, res: Response, next: NextFunction
         const isPro = await isUserPro(res.locals.userId);
         const modePro = await isModePro(modeId);
         if (modePro && !isPro) {
-            res.status(402).json({ 
+            res.status(402).json({
                 error: 'Mode is pro and user is not pro'
             });
             return;
@@ -260,7 +265,7 @@ export async function clearConversation(req: Request, res: Response, next: NextF
         });
 
         // reset thread summary
-        await resetThreadMemory({threadId})
+        await resetThreadMemory({ threadId })
         res.status(200).json({
             message: 'Conversation cleared successfully',
             threadId
@@ -303,7 +308,7 @@ export async function getThreads(req: Request, res: Response, next: NextFunction
             characterId,
             searchText
         });
-        
+
         res.status(200).json(threads);
     } catch (error) {
         if (!res.headersSent) next(error);;
@@ -334,16 +339,16 @@ export async function clearChatHistory(req: Request, res: Response, next: NextFu
         const userId = res.locals.userId;
 
         // soft delete all user's threads
-        const { data, error } = await supabase.from('threads').update({ 
-            deleted_at: new Date().toISOString() 
+        const { data, error } = await supabase.from('threads').update({
+            deleted_at: new Date().toISOString()
         }).eq('fk_user_id', userId)
-        .select('id');
+            .select('id');
 
         if (error && error.code !== 'PGRST116') {
             logger.error(`Error clearing chat history for user ${userId}: ${error.message}`);
             return res.status(500).json({ error: 'Failed to clear chat history' });
         }
-        
+
         // hard delete thread memories
         if (data && data.length > 0) {
             const threadIds = data.map(thread => thread.id);
