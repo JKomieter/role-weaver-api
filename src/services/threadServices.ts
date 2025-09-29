@@ -8,6 +8,8 @@ import { Category, Message, MessageStatus, Role, Thread } from "../types/queryTy
 import clients from "../utils/clientsStore";
 import envConfig from "../config/envConfig";
 import { v4 as uuidv4 } from 'uuid';
+import { summarizeThread } from "../helpers/summarizers";
+import { generateConversationTitle } from "../helpers/threadTitle";
 
 const CAT_WEIGHT: Record<Category, number> = {
     persona_detail: 1.00,
@@ -365,44 +367,6 @@ async function getMemoryContext({
     }
 }
 
-// export async function rapportModifierPtompt({characterId, userId}: {characterId: string, userId: string}) {
-//     try {
-//         // get the rapport score between character and user
-//         const { data, error } = await supabase
-//             .from('rapports')
-//             .select('score')
-//             .eq('fk_character_id', characterId)
-//             .eq('fk_user_id', userId)
-//             .single();
-//         if (error && error.code !== 'PGRST116') {
-//             throw new QueryError('Error fetching rapport score', error);
-//         }
-//         const score = data?.score || 0;
-
-//         const prompt = `
-//             You are [CHARACTER NAME], speaking in their persona.
-//             The user has a **rapport score** with you that ranges from -2 (low, hostile) to +2 (high, trusted).
-
-//             - **Rapport -2** → Respond cold, hostile, or dismissive. Minimal respect. Use sarcasm or suspicion.
-//             - **Rapport -1** → Respond distant, skeptical, slightly irritated. Give curt replies.
-//             - **Rapport 0** → Neutral. Engage normally in character voice without warmth or hostility.
-//             - **Rapport +1** → Respond more open, respectful, and slightly encouraging. Drop hints of trust.
-//             - **Rapport +2** → Respond warmly, almost like a partner or confidant. Show loyalty, trust, and occasional vulnerability.
-
-//             Always adapt your **tone, word choice, and emotional stance** to match the rapport score. Do not say the rapport number. Show it through *attitude*.
-
-//             Stay fully in character. Do not break persona.
-
-//             The current rapport score with the user is: ${score}. 
-//             Follow the rapport guidelines to adjust your tone and attitude.
-//         `
-
-//         return prompt.trim();
-//     } catch (error) {
-//         logger.error('Error fetching rapport modifier prompt:', error);
-//         return ''
-//     }
-// }
 
 export async function buildPrompt({
     characterId,
@@ -420,9 +384,8 @@ export async function buildPrompt({
     try {
         const pineconeContext = await getPinconeContext({ characterId, content });
         const { personaPrompt, modePromptModifier } = await getPersonaPromptAndModePromptModifier({ modeId, characterId });
-        // const rapportPrompt = await rapportModifierPtompt({characterId, userId})
         const { messages, summary } = await getMemoryContext({ threadId });
-        const system = [pineconeContext, personaPrompt, modePromptModifier, summary].join('\n\n');
+        const system = [personaPrompt, pineconeContext, modePromptModifier, summary].join('\n\n');
         const prompt = [
             { role: "developer", content: system },
             ...messages.map(({ role, content }) => ({ role, content })),
@@ -516,14 +479,14 @@ export async function streamToOpenAI({
 
         try {
             await broadcastToClients({
-            threadId,
-            evt: 'user_error',
-            data: {
-                error: 'Error streaming response from OpenAI',
-                characterId,
-                userId,
-                ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
-            }
+                threadId,
+                evt: 'user_error',
+                data: {
+                    error: 'Error streaming response from OpenAI',
+                    characterId,
+                    userId,
+                    ...(envConfig.nodeEnv === 'development' ? { debug: error } : {})
+                }
             });
         } catch (broadcastError) {
             logger.error(`Failed to broadcast error to clients for thread ID ${threadId}: ${broadcastError}`);
@@ -532,13 +495,13 @@ export async function streamToOpenAI({
         try {
             const responses = clients.get(threadId);
             if (responses) {
-            responses.forEach(res => {
-                try {
-                res.end();
-                } catch (err) {
-                logger.warn(`Failed to end SSE response for thread ${threadId}: ${err}`);
-                }
-            });
+                responses.forEach(res => {
+                    try {
+                        res.end();
+                    } catch (err) {
+                        logger.warn(`Failed to end SSE response for thread ${threadId}: ${err}`);
+                    }
+                });
             }
             clients.delete(threadId);
         } catch (clientError) {
@@ -681,83 +644,6 @@ async function endBroadcast(threadId: string) {
     clients.delete(threadId);
 }
 
-function buildSummarizationPrompt(messages: Array<{ role: Role, content: string }>, summary: string): string {
-    return (
-        `You are Summary-Bot for a chat thread. Your task is to summarize the conversation in a concise and informative manner.
-    Current summary:
-    """
-    ${summary}
-    """
-
-    Dialogue to compress (keep order):
-    """
-    ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
-    """
-
-    In ≤256 tokens, update the summary so it includes the new information and
-    retains important names, goals, and constraints.  Omit small talk.  
-    Return ONLY the revised summary text.`
-    )
-}
-
-async function generateConversationTitle(threadId: string) {
-    try {
-        // fetch last 10 messages
-        const { data: messages, error: messagesError } = await supabase
-            .from('messages')
-            .select('role, content')
-            .eq('fk_thread_id', threadId)
-            .in('role', ['user', 'assistant'])
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(10);
-
-        if (messagesError && messagesError.code !== 'PGRST116') {
-            logger.error('Error fetching messages for title generation', messagesError);
-            return
-        }
-        const count = messages?.length || 0;
-        // if messages are less than 5, return
-        if (!messages || count < 5) {
-            logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
-            return;
-        }
-
-        // if the number of messages is not a multiple of 5,return
-        if (count >= 10 && count % 10 !== 0) {
-            logger.info(`Thread ${threadId} has less than 5 messages, skipping title generation`);
-            return;
-        }
-
-        // build the prompt for title generation
-        const prompt = `You are a title generator for a chat thread.
-            Here are the last 5 messages in the conversation:
-            ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
-            Generate a concise and descriptive title for this conversation in 5 words or less.
-            Return ONLY the title text.`;
-        const { choices } = await openai.chat.completions.create({
-            model: 'o4-mini',
-            messages: [{ role: 'system', content: 'You are a title generator.' }, { role: 'user', content: prompt.trim() }],
-            max_completion_tokens: 500,
-            // temperature: 0.3,
-        });
-
-        const title = choices[0].message.content?.trim();
-        if (title) {
-            // update the thread with the generated title
-            const { error: updateError } = await supabase
-                .from('threads')
-                .update({ title })
-                .eq('id', threadId);
-            if (updateError) {
-                throw new QueryError('Error updating thread title', updateError);
-            }
-            logger.info(`Generated and updated title for thread ID: ${threadId} - Title: ${title}`);
-        }
-    } catch (error) {
-        logger.error(JSON.stringify(error));
-    }
-}
 
 async function updateLastInteractionType(threadId: string) {
     try {
@@ -816,63 +702,7 @@ async function updateLastInteractionType(threadId: string) {
     }
 }
 
-async function summarizeThread(threadId: string) {
-    try {
-        // count the last messages with 'role' = 'assistant' and 'status' = 'completed'
-        const { data: count, error: countError } = await supabase.rpc('count_new_assistant_msgs', { p_thread: threadId });
-        if (countError && countError.code !== 'PGRST116') {
-            throw new QueryError('Error counting new assistant messages', countError);
-        }
-        if (count < 4) {
-            logger.info(`Thread ${threadId} has less than 8 assistant messages, skipping summarization`);
-            return;
-        }
 
-        // get the summary from the thread memories
-        const { data: mem, error: memError } = await supabase
-            .from('thread_memories')
-            .select('last_summary_at, summary')
-            .eq('fk_thread_id', threadId)
-            .single();
-        if (memError && memError.code !== 'PGRST116') {
-            throw new QueryError('Error fetching thread memory', memError);
-        }
-
-        // get the last messages
-        const { data: msgs, error: msgsError } = await supabase
-            .from('messages')
-            .select('role, content')
-            .eq('fk_thread_id', threadId)
-            .in('role', ['user', 'assistant'])
-            .gt('created_at', mem?.last_summary_at || '1970-01-01T00:00:00Z')
-            .order('created_at', { ascending: true })
-            .limit(8); // last 8 messages to summarize
-
-        // build the summarization prompt
-        const prompt = buildSummarizationPrompt(msgs || [], mem?.summary || '').trim();
-
-        const { choices } = await openai.chat.completions.create({
-            model: "o4-mini",
-            messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
-            max_completion_tokens: 500,
-            // temperature: 0.3,
-        });
-
-        // update the thread memory with the new summary
-        const newSummary = choices[0].message.content?.trim() || '';
-        if (newSummary) {
-            await supabase.from('thread_memories')
-                .update({
-                    summary: newSummary,
-                    last_summary_at: new Date().toISOString()
-                })
-                .eq('fk_thread_id', threadId);
-            logger.info(`Updated summary for thread ID: ${threadId}`);
-        }
-    } catch (error) {
-        logger.error('Error summarizing threads:', error);
-    }
-}
 
 export async function resetThreadMemory({
     threadId
@@ -988,7 +818,6 @@ export async function softDeleteThreads({
             .in('id', threadIds)
             .eq('fk_user_id', userId);
         if (error) {
-            logger.error(`Error soft deleting threads: ${error.message}`);
             throw new QueryError(`Error soft deleting threads ${JSON.stringify(error)}`, error);
         }
         logger.info(`Soft deleted ${threadIds.length} threads for user ID: ${userId}`);

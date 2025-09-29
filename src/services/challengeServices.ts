@@ -42,16 +42,19 @@ export async function selectChallengeAttempt({
 export async function insertChallengeAttempt({
     userId,
     challengeId,
+    isCorrect
 }: {
     userId: string,
     challengeId: string,
+    isCorrect: boolean
 }) {
     try {
-        const {error} = await supabase
+        const { error } = await supabase
             .from('challenge_attempts')
             .upsert({
                 fk_user_id: userId,
                 fk_challenge_id: challengeId,
+                result: isCorrect ? 'success' : 'failure'
             });
         if (error) {
             throw new QueryError('Error inserting challenge attempt', error);
@@ -101,33 +104,32 @@ export async function updateRapport({
 }) {
     try {
         // get the current rapport score
-        const { data: rapportData, error: rapportError } = await supabase
-            .from('rapports')
-            .select('id, score')
+        const { data, error } = await supabase
+            .from('global_user_character_states')
+            .select('rapport_score')
             .eq('fk_user_id', userId)
             .eq('fk_character_id', characterId)
             .single();
-        if (rapportError && rapportError.code === 'PGRST116') { // PGRST116 means no data found
+        if (error && error.code === 'PGRST116') { // PGRST116 means no data found
             // create a new rapport entry
             await supabase
-                .from('rapports')
+                .from('global_user_character_states')
                 .insert({
                     fk_user_id: userId,
                     fk_character_id: characterId,
-                    score: isCorrect ? 1 : -1
                 });
             return;
-        } else if (rapportError) {
-            throw new QueryError('Error fetching rapport', rapportError);
+        } else if (error) {
+            throw new QueryError('Error fetching rapport', error);
         }
 
         // update the rapport score
         // increase by 1 if correct, decrease by 1 if incorrect
         // 2 >= score >= -2
-        const newScore = Math.max(-2, Math.min(2, (rapportData?.score || 0) + (isCorrect ? 1 : -1)));
+        const newScore = Math.max(-2, Math.min(2, (data?.rapport_score || 0) + (isCorrect ? 1 : -1)));
         await supabase
-            .from('rapports')
-            .update({ score: newScore })
+            .from('global_user_character_states')
+            .update({ rapport_score: newScore })
             .eq('fk_user_id', userId)
             .eq('fk_character_id', characterId)
 
