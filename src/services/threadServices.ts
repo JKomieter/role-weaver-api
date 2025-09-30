@@ -10,6 +10,7 @@ import envConfig from "../config/envConfig";
 import { v4 as uuidv4 } from 'uuid';
 import { summarizeThread } from "../helpers/summarizers";
 import { generateConversationTitle } from "../helpers/threadTitle";
+import { redis } from "../config/redis";
 
 const CAT_WEIGHT: Record<Category, number> = {
     persona_detail: 1.00,
@@ -227,18 +228,18 @@ export async function deleteMessages(ids: string[]) {
     }
 }
 
-function finalScore(fields: Record<string, any>): number {
-    const now = Date.now();
-    const sim = fields.score;                       // cosine 0-1
-    const catW = CAT_WEIGHT[fields.type as Category];
-    const recW = fields.released_at          // optional freshness boost
-        ? Math.exp(
-            -(now - Date.parse(fields.released_at)) /
-            (1000 * 60 * 60 * 24 * 90)           // 90-day half-life
-        )
-        : 1;
-    return sim * catW * recW;
-}
+// function finalScore(fields: Record<string, any>): number {
+//     const now = Date.now();
+//     const sim = fields.score;                       // cosine 0-1
+//     const catW = CAT_WEIGHT[fields.type as Category];
+//     const recW = fields.released_at          // optional freshness boost
+//         ? Math.exp(
+//             -(now - Date.parse(fields.released_at)) /
+//             (1000 * 60 * 60 * 24 * 90)           // 90-day half-life
+//         )
+//         : 1;
+//     return sim * catW * recW;
+// }
 
 export async function getPinconeContext({
     characterId,
@@ -250,23 +251,25 @@ export async function getPinconeContext({
     try {
         const { pineconeIndex } = await initializePinecone();
         const namespace = pineconeIndex.namespace(characterId);
+
+        // Reduce topK for faster response if you don't need 5
         const response = await namespace.searchRecords({
             query: {
                 inputs: { text: content },
-                topK: 7,
+                topK: 2,
             },
-        })
-        const ranked = response.result.hits
-            .sort((a, b) => finalScore(b.fields) - finalScore(a.fields))
-            .slice(0, 5)
-            .map(hit => ({
-                text: (hit.fields as { text?: string }).text || '',
-                type: (hit.fields as { type?: string }).type || '',
-            }))
+        });
+
+        const prompt = response.result.hits
+            .map(hit => {
+                const fields = hit.fields as { text?: string; type?: string };
+                if (!fields.text) return '';
+                return `## ${fields.type || 'Context'}:\n${fields.text.trim()}`;
+            })
             .filter(Boolean)
-            .map(hit => `## ${hit.type}:\n${hit.text.trim()}`);
-        const prompt = ranked.join('\n\n');
-        return prompt
+            .join('\n\n');
+
+        return prompt;
     } catch (error) {
         throw new PineconeError(`Error fetching Pinecone context for character ${characterId}`, error);
     }
@@ -283,26 +286,43 @@ async function getPersonaPromptAndModePromptModifier({
     modePromptModifier: string
 }> {
     try {
-        const { data: personaPrompt, error: personaError } = await supabase
-            .from('characters')
-            .select('persona_prompt')
-            .eq('id', characterId)
-            .single();
-        if (personaError) {
-            throw new QueryError('Error fetching persona prompt', personaError);
-        } 
-        const { data: modePromptModifier, error: modeError } = await supabase
-            .from('modes')
-            .select('prompt_modifier')
-            .eq('id', modeId)
-            .eq('fk_character_id', characterId)
-            .single();
-        if (modeError) {
-            throw new QueryError('Error fetching mode prompt modifier', modeError);
+        // check cache first
+        const cacheKey = `persona_mode:${characterId}:${modeId}`;
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+            return cached as { personaPrompt: string, modePromptModifier: string };
         }
+
+        const [personaResult, modeResult] = await Promise.all([
+            supabase
+                .from('characters')
+                .select('persona_prompt')
+                .eq('id', characterId)
+                .single(),
+            supabase
+                .from('modes')
+                .select('prompt_modifier')
+                .eq('id', modeId)
+                .eq('fk_character_id', characterId)
+                .single()
+        ]);
+
+        if (personaResult.error && personaResult.error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching persona prompt', personaResult.error);
+        }
+        if (modeResult.error && modeResult.error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching mode prompt modifier', modeResult.error);
+        }
+
+        // cache the result 
+        await redis.set(cacheKey, {
+            personaPrompt: personaResult.data?.persona_prompt || '',
+            modePromptModifier: modeResult.data?.prompt_modifier || ''
+        }, { ex: 3600 }); // cache for 1 hour
+
         return {
-            personaPrompt: personaPrompt.persona_prompt,
-            modePromptModifier: modePromptModifier?.prompt_modifier
+            personaPrompt: personaResult.data?.persona_prompt || '',
+            modePromptModifier: modeResult.data?.prompt_modifier || ''
         };
     } catch (error) {
         throw error
@@ -316,75 +336,90 @@ async function getMemoryContext({
     summary: string
 }> {
     try {
-        let pastMessages: Array<{ role: Role, content: string }> = [];
-        let summary = '';
-        const { data: messages, error: messagesError } = await supabase
-            .from('messages')
-            .select('role, content')
-            .eq('fk_thread_id', threadId)
-            .is('deleted_at', null)
-            .in('status', ['pending', 'completed', 'error'])
-            .order('created_at', { ascending: false })
-            .limit(16); // last 8 user+assistant pairs
+        // Fetch messages and summary in parallel
+        const [messagesResult, memoryResult] = await Promise.all([
+            supabase
+                .from('messages')
+                .select('role, content')
+                .eq('fk_thread_id', threadId)
+                .is('deleted_at', null)
+                .order('created_at', { ascending: false })
+                .limit(8),
+            supabase
+                .from('thread_memories')
+                .select('summary')
+                .eq('fk_thread_id', threadId)
+                .single()
+        ]);
 
-        /* 😒 ignore 'PGRST116' error as it indicates no messages found */
+        const messagesError = messagesResult.error;
+        const messages = messagesResult.data;
+        const memoryError = memoryResult.error;
+        const memory = memoryResult.data;
+
         if (messagesError && messagesError.code !== 'PGRST116') {
             throw new QueryError('Error fetching thread messages', messagesError);
         }
+        if (memoryError && memoryError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching thread memory', memoryError);
+        }
+
+        let pastMessages: Array<{ role: Role, content: string }> = [];
         if (messages && messages.length > 0) {
-            // get messages index before the system message
             const systemIndex = messages.findIndex(msg => msg.role === 'system');
             if (systemIndex !== -1) {
-                // take messages before the system message
                 pastMessages = messages.slice(0, systemIndex).reverse();
             } else {
-                // exclude the last message as it is the current user input
                 pastMessages = messages.slice(0, -1).reverse();
             }
         }
 
-        // check and grab summary from thread memories  
-        const { data: memory, error: memoryError } = await supabase
-            .from('thread_memories')
-            .select('summary')
-            .eq('fk_thread_id', threadId)
-            .single();
-        /* 😒 ignore 'PGRST116' error as it indicates no memory found */
-        if (memoryError && memoryError.code !== 'PGRST116') {
-            throw new QueryError('Error fetching thread memory', memoryError);
-        }
-        if (memory && memory.summary) {
-            summary = memory.summary;
-        }
+        const summary = memory && memory.summary
+            ? `## Memory Summary:\n${memory.summary}`
+            : '## Memory Summary:\nNo summary available.';
 
         return {
             messages: pastMessages,
-            summary: `## Memory Summary:\n${summary || 'No summary available.'}`
-        }
+            summary
+        };
     } catch (error) {
         logger.error('Error getting memory context:', error);
         return { messages: [], summary: '' };
     }
 }
 
-async function globalUserCharacterStatePrompt({userId, characterId}: {userId: string, characterId: string}) { 
+async function globalUserCharacterStatePrompt({ userId, characterId }: { userId: string, characterId: string }) {
     try {
-        const { data, error } = await supabase
+        // Fetch global user-character state
+        const { data: globalState, error: globalStateError } = await supabase
             .from('global_user_character_states')
-            .select('*')
+            .select('key_facts, rapport_score')
             .eq('fk_user_id', userId)
             .eq('fk_character_id', characterId)
             .single();
-        if (error && error.code !== 'PGRST116') {
-            throw new QueryError('Error fetching global user character state', error);
-        } else if (error) return ''
-        
-        const state = data as unknown as GlobalUserCharacterState;
-        return `## Global User-Character State:
-        - Rapport Score: ${state.rapport_score}
-        - Key Facts: ${state.key_facts || 'None'}
-        `
 
+        if (globalStateError && globalStateError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching global user-character state', globalStateError);
+        }
+
+        const state = globalState as GlobalUserCharacterState;
+
+        // Fetch rapport rule based on rapport score
+        const { data: rapportRule, error: rapportRuleError } = await supabase
+            .from('rapport_rules')
+            .select('prompt')
+            .eq('fk_character_id', characterId)
+            .eq('score', state?.rapport_score || 0)
+            .single();
+
+        if (rapportRuleError && rapportRuleError.code !== 'PGRST116') {
+            throw new QueryError('Error fetching rapport rule', rapportRuleError);
+        }
+
+        return {
+            globalState: `## Global User-Character State:\n- Key Facts: ${state?.key_facts || 'None'}`,
+            rapportRule: rapportRule?.prompt || 'No rapport rule available',
+        };
     } catch (error) {
         throw error;
     }
@@ -405,14 +440,15 @@ export async function buildPrompt({
 }): Promise<Array<ChatCompletionMessageParam>> {
     try {
         const pineconeContext = await getPinconeContext({ characterId, content });
+        const { globalState, rapportRule } = await globalUserCharacterStatePrompt({ userId, characterId });
         const { personaPrompt, modePromptModifier } = await getPersonaPromptAndModePromptModifier({ modeId, characterId });
         const { messages, summary } = await getMemoryContext({ threadId });
-        const system = [personaPrompt, pineconeContext, modePromptModifier, summary].join('\n\n');
+        const system = [personaPrompt, pineconeContext, modePromptModifier, rapportRule, globalState, summary].join('\n\n');
         const prompt = [
-            { role: "developer", content: system },
+            { role: "system", content: system },
             ...messages.map(({ role, content }) => ({ role, content })),
             { role: "user", content }
-        ] as unknown as ChatCompletionMessageParam[]
+        ] as ChatCompletionMessageParam[];
 
         return prompt;
     } catch (error) {
@@ -438,7 +474,7 @@ export async function broadcastToClients({
         const responses = clients.get(threadId);
         if (!responses) {
             logger.info(`No responses found for thread ID: ${threadId}`);
-            throw new OpenAIError(`No responses found for thread ID: ${threadId}`); 
+            throw new OpenAIError(`No responses found for thread ID: ${threadId}`);
         }
         for (const res of responses) {
             res.write(`event: ${evt}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -724,7 +760,14 @@ async function updateLastInteractionType(threadId: string) {
     }
 }
 
-
+async function extractKeyFacts(threadId: string) {
+    try {
+        // ONLY fetch recent messages every 30th message
+        
+    } catch (error) {
+        logger.error(`Error extracting key facts for thread ID ${threadId}: ${error}`);
+    }
+}
 
 export async function resetThreadMemory({
     threadId
