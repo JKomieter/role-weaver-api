@@ -4,7 +4,7 @@ import { openai } from "../config/openai";
 import { initializePinecone } from "../config/pinecone";
 import supabase from "../db/client";
 import { OpenAIError, PineconeError, QueryError } from "../middleware/errorHandler";
-import { Category, Message, MessageStatus, Role, Thread } from "../types/queryTypes";
+import { Category, Message, MessageStatus, Role, Thread, GlobalUserCharacterState } from '../types/queryTypes';
 import clients from "../utils/clientsStore";
 import envConfig from "../config/envConfig";
 import { v4 as uuidv4 } from 'uuid';
@@ -290,7 +290,7 @@ async function getPersonaPromptAndModePromptModifier({
             .single();
         if (personaError) {
             throw new QueryError('Error fetching persona prompt', personaError);
-        }
+        } 
         const { data: modePromptModifier, error: modeError } = await supabase
             .from('modes')
             .select('prompt_modifier')
@@ -367,6 +367,28 @@ async function getMemoryContext({
     }
 }
 
+async function globalUserCharacterStatePrompt({userId, characterId}: {userId: string, characterId: string}) { 
+    try {
+        const { data, error } = await supabase
+            .from('global_user_character_states')
+            .select('*')
+            .eq('fk_user_id', userId)
+            .eq('fk_character_id', characterId)
+            .single();
+        if (error && error.code !== 'PGRST116') {
+            throw new QueryError('Error fetching global user character state', error);
+        } else if (error) return ''
+        
+        const state = data as unknown as GlobalUserCharacterState;
+        return `## Global User-Character State:
+        - Rapport Score: ${state.rapport_score}
+        - Key Facts: ${state.key_facts || 'None'}
+        `
+
+    } catch (error) {
+        throw error;
+    }
+}
 
 export async function buildPrompt({
     characterId,
@@ -416,7 +438,7 @@ export async function broadcastToClients({
         const responses = clients.get(threadId);
         if (!responses) {
             logger.info(`No responses found for thread ID: ${threadId}`);
-            throw new OpenAIError(`No responses found for thread ID: ${threadId}`);
+            throw new OpenAIError(`No responses found for thread ID: ${threadId}`); 
         }
         for (const res of responses) {
             res.write(`event: ${evt}\ndata: ${JSON.stringify(data)}\n\n`);
