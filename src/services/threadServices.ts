@@ -724,7 +724,6 @@ async function updateLastInteractionType(threadId: string) {
             return;
         }
         const prompt = `Analyze the conversation between the user and assistant below and determine the type of last interaction.
-
         Return only one of the following values based on the interaction pattern:
 
         - ghosted: the assistant sent a message and the user hasn't replied for a long time  
@@ -763,7 +762,7 @@ async function updateLastInteractionType(threadId: string) {
 async function extractKeyFacts(threadId: string) {
     try {
         // ONLY fetch recent messages every 30th message
-        
+
     } catch (error) {
         logger.error(`Error extracting key facts for thread ID ${threadId}: ${error}`);
     }
