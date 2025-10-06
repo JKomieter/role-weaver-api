@@ -1,5 +1,7 @@
 import * as cron from 'cron';
 import supabase from '../db/client';
+import * as Sentry from '@sentry/node';
+import logger from '../config/logger';
 
 // Renew daily quota for all users at midnight
 const renewDailyQuotaJob = new cron.CronJob('0 0 * * *', async () => {
@@ -15,12 +17,13 @@ const renewDailyQuotaJob = new cron.CronJob('0 0 * * *', async () => {
             .select('id');
 
         if (error) {
-            console.error('Error renewing daily quota:', error);
+            throw error;
         } else {
             console.log(`Daily quota renewed for ${data.length} users.`);
         }
     } catch (error) {
-        console.error('Unexpected error during daily quota renewal:', error);
+        logger.error('Unexpected error during daily quota renewal:', error);
+        Sentry.captureException(error)
     }
 }
 , null, true, 'America/New_York'); 

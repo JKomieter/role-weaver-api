@@ -660,6 +660,7 @@ export async function streamToOpenAI({
         await generateConversationTitle(threadId);
         // Update the last interaction type in the thread
         await updateLastInteractionType(threadId);
+        await extractKeyFacts({threadId, userId, characterId})
     } catch (error) {
         if (controller.signal.aborted) {
             logger.error(`Stream aborted due to timeout for thread ID: ${threadId}`);
@@ -724,17 +725,18 @@ async function updateLastInteractionType(threadId: string) {
             return;
         }
         const prompt = `Analyze the conversation between the user and assistant below and determine the type of last interaction.
-        Return only one of the following values based on the interaction pattern:
+            Return only one of the following values based on the interaction pattern:
 
-        - ghosted: the assistant sent a message and the user hasn't replied for a long time  
-        - unreplied_question: the assistant asked a question that hasn't been answered  
-        - soft_closure: the assistant ended the chat with a reflective or conclusive message  
-        - intro_only: the thread contains only an initial user message and no meaningful back-and-forth
+            - ghosted: the assistant sent a message and the user hasn't replied for a long time  
+            - unreplied_question: the assistant asked a question that hasn't been answered  
+            - soft_closure: the assistant ended the chat with a reflective or conclusive message  
+            - intro_only: the thread contains only an initial user message and no meaningful back-and-forth
 
-        Output ONLY one of these values with no formatting or explanation.
+            Output ONLY one of these values with no formatting or explanation.
 
-        Conversation:
-        ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}`;
+            Conversation:
+            ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}`;
+
         const { choices } = await openai.chat.completions.create({
             model: 'o4-mini',
             messages: [{ role: 'system', content: 'You are a conversation analyzer.' }, { role: 'user', content: prompt }],
@@ -759,10 +761,90 @@ async function updateLastInteractionType(threadId: string) {
     }
 }
 
-async function extractKeyFacts(threadId: string) {
+async function extractKeyFacts({
+    threadId,
+    userId,
+    characterId
+}:{
+    threadId: string,
+    userId: string,
+    characterId: string
+}) {
     try {
         // ONLY fetch recent messages every 30th message
+        const { error, count } = await supabase
+            .from('messages')
+            .select('id', { count: 'exact', head: true })
+            .eq('fk_thread_id', threadId)
+            .is('deleted_at', null)
+            .in('status', ['completed'])
+            .in('role', ['user', 'assistant']);
 
+        if (error || count === null) {
+            logger.error('Error counting messages for key facts extraction', error);
+            return;
+        }
+        if (count % 30 !== 0) {
+            logger.info(`Skipping key facts extraction for thread ID: ${threadId}, message count: ${count}`);
+            return;
+        }
+        const { data: messages, error: messagesError } = await supabase
+            .from('messages')
+            .select('role, content')
+            .eq('fk_thread_id', threadId)
+            .is('deleted_at', null)
+            .in('status', ['completed'])
+            .in('role', ['user', 'assistant'])
+            .order('created_at', { ascending: false })
+            .limit(30);
+        if (messagesError && messagesError.code !== 'PGRST116') {
+            logger.error('Error fetching messages for key facts extraction', messagesError);
+            return;
+        }
+        if (!messages || messages.length === 0) {
+            logger.info(`No messages found for thread ID: ${threadId}, skipping key facts extraction`);
+            return;
+        }
+        const prompt = `
+            From the conversation below, extract up to 5 **concrete, personal facts** about the user 
+            (e.g., preferences, experiences, goals, habits, relationships, work, feelings). 
+
+            - Return them as a comma-separated list, short and specific. 
+            - Do not include vague traits, generic statements, or information about others. 
+            - If no clear personal facts are found, return "None". 
+
+            Conversation:
+            ${messages.map(msg => `**${msg.role}:** ${msg.content}`).join('\n')}
+
+            Key Personal Facts:
+            `;
+
+        const { choices } = await openai.chat.completions.create({
+            model: 'o4-mini',
+            messages: [{ role: 'system', content: 'You are a helpful assistant that extracts key personal facts about the user from conversations.' }, { role: 'user', content: prompt }],
+            max_completion_tokens: 500,
+        });
+        const keyFacts = choices[0].message.content?.trim();
+        if (!keyFacts) {
+            logger.info(`No key personal facts extracted for thread ID: ${threadId}`);
+            return;
+        }
+        if (keyFacts.toLowerCase() === 'none') {
+            logger.info(`No key personal facts found for thread ID: ${threadId}`);
+            return;
+        }
+        // update the global user-character state with the new key facts
+        const keyFactsUpdate = keyFacts.split(',').map(fact => fact.trim());
+        const { error: updateError } = await supabase.rpc('prepend_text_to_key_facts', {
+            p_user_id: userId,
+            p_character_id: characterId,
+            p_array_to_prepend: keyFactsUpdate
+        });
+        if (updateError) {
+            logger.error('Error updating global user-character state with key facts', updateError);
+            return;
+        }
+        logger.info(`Extracted and updated key facts for thread ID: ${threadId} - Facts: ${keyFacts}`);
     } catch (error) {
         logger.error(`Error extracting key facts for thread ID ${threadId}: ${error}`);
     }

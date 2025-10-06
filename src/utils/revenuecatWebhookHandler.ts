@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import logger from "../config/logger";
 import supabase from "../db/client";
+import * as Sentry from "@sentry/node";
 
 
 async function createChatBoostPack({
@@ -41,7 +42,7 @@ async function createRevenueEntitlement({
     expirationAtMs: number,
 }) {
     try {
-        await supabase.from('revenue_entitlements')
+        await supabase.from('revenuecat_entitlements')
             .insert({
                 fk_user_id: userId,
                 product_id: productId,
@@ -168,5 +169,6 @@ export default async function revenuecatWebhookHandler(req: Request, res: Respon
 
     } catch (error) {
         logger.error(`Error in webhook handler: ${JSON.stringify(error)}`);
+        Sentry.captureException(error);
     }
 }
