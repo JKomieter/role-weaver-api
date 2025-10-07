@@ -43,12 +43,12 @@ async function createRevenueEntitlement({
 }) {
     try {
         await supabase.from('revenuecat_entitlements')
-            .insert({
+            .upsert({
                 fk_user_id: userId,
                 product_id: productId,
                 purchased_at: new Date(purchaseAtMs),
                 expires_at: new Date(expirationAtMs),
-            });
+            }, { onConflict: 'fk_user_id' });
     } catch (error) {
        logger.error(`Error in createRevenueEntitlement: ${JSON.stringify(error)}`);
     }

@@ -706,7 +706,7 @@ async function endBroadcast(threadId: string) {
 
 async function updateLastInteractionType(threadId: string) {
     try {
-        // get the last 4 messages
+        // get the last 6 messages
         const { data: messages, error: messagesError } = await supabase
             .from('messages')
             .select('role, content')
@@ -720,8 +720,8 @@ async function updateLastInteractionType(threadId: string) {
             logger.error('Error fetching messages for last interaction type', messagesError);
             return;
         }
-        if (!messages || messages.length < 2) {
-            logger.info(`Thread ${threadId} has less than 2 messages, skipping last interaction type update`);
+        if (!messages || messages.length < 6) {
+            logger.info(`Thread ${threadId} has less than 6 messages, skipping last interaction type update`);
             return;
         }
         const prompt = `Analyze the conversation between the user and assistant below and determine the type of last interaction.
