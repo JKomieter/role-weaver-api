@@ -838,7 +838,7 @@ async function extractKeyFacts({
         const { error: updateError } = await supabase.rpc('prepend_text_to_key_facts', {
             p_user_id: userId,
             p_character_id: characterId,
-            p_array_to_prepend: keyFactsUpdate
+            new_key_facts: keyFactsUpdate
         });
         if (updateError) {
             logger.error('Error updating global user-character state with key facts', updateError);
