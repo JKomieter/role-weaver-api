@@ -112,7 +112,7 @@ export interface Lore {
     title: string;
     content: string;
     thumbnail_url: string;
-    type: 'text' | 'video';
+    type: 'written' | 'video';
     fk_character_id: string;
     is_pro: boolean;
     order: number;
@@ -132,4 +132,12 @@ export interface GlobalUserCharacterState {
     created_at: string;
     updated_at: string;
     key_facts: string[] | null;
+}
+
+export interface LoreFeedback {
+    id: number;
+    fk_user_id: string;
+    fk_lore_id: string;
+    created_at: string;
+    reaction: 'intriguing' | 'emotional' | 'surprising' | 'empowering' | 'fell_flat'
 }

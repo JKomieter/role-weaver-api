@@ -4,14 +4,14 @@ import { redis } from "../config/redis";
 import supabase from "../db/client";
 
 
-export async function getLore(req: Request, res: Response, next:NextFunction) {
+export async function getLore(req: Request, res: Response, next: NextFunction) {
     try {
         const { id } = req.params;
         const lore = await selectLore(id);
         return res.status(200).json({ lore });
     } catch (error) {
         if (!res.headersSent) next(error);;
-        
+
     }
 }
 
@@ -66,6 +66,26 @@ export async function incrementLoreViews(req: Request, res: Response, next: Next
         return views + 1;
     } catch (error) {
         if (!res.headersSent) next(error);;
-        
+
+    }
+}
+
+export async function feedback(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { reaction, note} = req.body;
+        const userId = res.locals.userId;
+        const id = req.params.id
+
+        await supabase.from('lore_feedback')
+            .insert({
+                fk_lore_id: id,
+                fk_user_id: userId,
+                note: note || null,
+                reaction
+            });
+
+        res.send('Feedback received successfully')
+    } catch (error) {
+        if (!res.headersSent) next(error);;
     }
 }
