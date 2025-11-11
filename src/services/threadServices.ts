@@ -11,6 +11,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { summarizeThread } from "../helpers/summarizers";
 import { generateConversationTitle } from "../helpers/threadTitle";
 import { redis } from "../config/redis";
+import * as Sentry from "@sentry/node"
 
 const CAT_WEIGHT: Record<Category, number> = {
     persona_detail: 1.00,
@@ -256,7 +257,7 @@ export async function getPinconeContext({
         const response = await namespace.searchRecords({
             query: {
                 inputs: { text: content },
-                topK: 2,
+                topK: 3,
             },
         });
 
@@ -271,7 +272,7 @@ export async function getPinconeContext({
 
         return prompt;
     } catch (error) {
-        throw new PineconeError(`Error fetching Pinecone context for character ${characterId}`, error);
+        throw new PineconeError(`Error fetching Pinecone context for character ${characterId}: ${error}`, error);
     }
 }
 
@@ -453,6 +454,7 @@ export async function buildPrompt({
         return prompt;
     } catch (error) {
         logger.error('Error building prompt:', error);
+        Sentry.captureException(error);
         return [];
     }
 }

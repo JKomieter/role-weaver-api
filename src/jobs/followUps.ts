@@ -132,7 +132,6 @@ async function generateFollowUpMessage(
         const completion = await openai.chat.completions.create({
             model: 'o4-mini',
             messages,
-            temperature: 0.6,
             max_completion_tokens: 1000
         });
 

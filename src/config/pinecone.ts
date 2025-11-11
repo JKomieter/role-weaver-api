@@ -24,7 +24,7 @@ export async function initializePinecone() {
                 throw new Error('Pinecone index name is not defined in environment variables');
             }
 
-            pineconeIndex = pineconeClient.index(indexName);
+            pineconeIndex = await pineconeClient.index(indexName);
             logger.info(`Connected to Pinecone index: ${indexName}`);
         }
 
