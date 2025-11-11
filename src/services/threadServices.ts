@@ -272,7 +272,7 @@ export async function getPinconeContext({
 
         return prompt;
     } catch (error) {
-        throw new PineconeError(`Error fetching Pinecone context for character ${characterId}: ${error}`, error);
+        throw new PineconeError(`Error fetching Pinecone context for character ${characterId}`, error);
     }
 }
 
@@ -454,8 +454,7 @@ export async function buildPrompt({
         return prompt;
     } catch (error) {
         logger.error('Error building prompt:', error);
-        Sentry.captureException(error);
-        return [];
+        throw error
     }
 }
 
