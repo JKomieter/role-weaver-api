@@ -1,10 +1,8 @@
 import { Pinecone } from '@pinecone-database/pinecone';
 import envConfig from './envConfig';
 import { logger } from '@sentry/node';
-
-// Define module-level variables to hold the instances
-// let pineconeClient: Pinecone | null = null;
-// let pineconeIndex: Index | null = null;
+import { config } from 'dotenv';
+config(); // Load environment variables from .env file
 
 /**
  * Initializes the Pinecone client and index
@@ -16,9 +14,6 @@ export async function initializePinecone() {
         const pineconeClient = new Pinecone({ apiKey: envConfig.pineconeApiKey });
 
         const indexName = envConfig.pineconeIndexName;
-        if (!indexName) {
-            throw new Error('Pinecone index name is not defined in environment variables');
-        }
 
         const pineconeIndex = await pineconeClient.index(indexName);
 

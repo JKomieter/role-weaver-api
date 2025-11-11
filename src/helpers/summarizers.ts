@@ -61,7 +61,7 @@ export async function summarizeThread(threadId: string) {
         const { choices } = await openai.chat.completions.create({
             model: "o4-mini",
             messages: [{ role: 'system', content: 'You are a summarization bot.' }, { role: 'user', content: prompt }],
-            max_completion_tokens: 500,
+            max_completion_tokens: 2000,
             // temperature: 0.3,
         });
 

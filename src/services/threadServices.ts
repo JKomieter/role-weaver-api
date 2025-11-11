@@ -272,6 +272,7 @@ export async function getPinconeContext({
 
         return prompt;
     } catch (error) {
+        Sentry.captureException(error);
         throw new PineconeError(`Error fetching Pinecone context for character ${characterId}`, error);
     }
 }
@@ -326,6 +327,7 @@ async function getPersonaPromptAndModePromptModifier({
             modePromptModifier: modeResult.data?.prompt_modifier || ''
         };
     } catch (error) {
+        Sentry.captureException(error);
         throw error
     }
 }
@@ -385,6 +387,7 @@ async function getMemoryContext({
         };
     } catch (error) {
         logger.error('Error getting memory context:', error);
+        Sentry.captureException(error);
         return { messages: [], summary: '' };
     }
 }
@@ -422,6 +425,8 @@ async function globalUserCharacterStatePrompt({ userId, characterId }: { userId:
             rapportRule: rapportRule?.prompt || 'No rapport rule available',
         };
     } catch (error) {
+        logger.error('Error fetching global user-character state or rapport rule:', error);
+        Sentry.captureException(error);
         throw error;
     }
 }
@@ -454,6 +459,7 @@ export async function buildPrompt({
         return prompt;
     } catch (error) {
         logger.error('Error building prompt:', error);
+        Sentry.captureException(error);
         throw error
     }
 }
@@ -482,6 +488,7 @@ export async function broadcastToClients({
         }
     } catch (error) {
         logger.error(`Error broadcasting to clients for thread ID ${threadId}: ${error}`);
+        Sentry.captureException(error);
     }
 }
 
@@ -759,6 +766,7 @@ async function updateLastInteractionType(threadId: string) {
         }
     } catch (error) {
         logger.error(`Error updating last interaction type for thread ID ${threadId}: ${error}`);
+        Sentry.captureException(error);
     }
 }
 
@@ -848,6 +856,7 @@ async function extractKeyFacts({
         logger.info(`Extracted and updated key facts for thread ID: ${threadId} - Facts: ${keyFacts}`);
     } catch (error) {
         logger.error(`Error extracting key facts for thread ID ${threadId}: ${error}`);
+        Sentry.captureException(error);
     }
 }
 
